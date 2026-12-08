@@ -30,7 +30,8 @@ data class PluginManifest(
     val settings: List<SettingSpec> = emptyList()
 ) {
     /** 权限是否声明（未声明即拒绝） */
-    fun has(perm: String): Boolean = permissions.any { it == perm }
+    fun has(perm: String): Boolean =
+        permissions.any { it == perm || it.startsWith("$perm:") }
 
     /** 请求某个域名是否被允许：`request:*.example.com` / `request:example.com` */
     fun allowsHost(host: String): Boolean {

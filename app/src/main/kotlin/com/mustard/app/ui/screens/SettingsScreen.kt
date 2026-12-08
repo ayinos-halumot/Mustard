@@ -132,6 +132,7 @@ import com.mustard.app.data.prefs.SettingsRepository
 import com.mustard.app.data.update.UpdateChecker
 import com.mustard.app.ui.SnackbarController
 import com.mustard.app.ui.components.YunXLoading
+import com.mustard.app.ui.plugin.PluginManagerActivity
 import com.mustard.app.ui.theme.ListGroupGap
 import com.mustard.app.ui.theme.ListGroupPos
 import com.mustard.app.ui.theme.LocaleController
@@ -611,6 +612,24 @@ fun SettingsScreen(
             description = stringResource(R.string.settings_link_open_desc),
             modifier = linkOpenRowModifier,
             onClick = onLinkOpenClick
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        SectionLabel("插件")
+        // 插件管理：独立 Activity（安装本地插件包、卸载、维护来源库），不参与本页的容器变换
+        SettingsItem(
+            icon = Icons.Outlined.Layers,
+            shape = listGroupShape(ListGroupPos.SINGLE),
+            title = "插件管理",
+            description = "安装本地插件、浏览插件来源库",
+            onClick = {
+                runCatching {
+                    context.startActivity(Intent(context, PluginManagerActivity::class.java))
+                }.onFailure {
+                    SnackbarController.show("无法打开插件管理页")
+                }
+            }
         )
 
         Spacer(modifier = Modifier.height(24.dp))

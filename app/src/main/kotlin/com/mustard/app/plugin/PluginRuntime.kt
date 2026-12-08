@@ -88,6 +88,29 @@ object PluginRuntime {
         }, timeoutSec * 1000L)
     }
 
+
+    private val FACADE = """
+<script>
+(function () {
+  if (window.mustard) return;
+  var N = window.mustardNative;
+  if (!N) return;
+  function call(name, arg) {
+    try { return JSON.parse(N[name](JSON.stringify(arg || {})) || '{}'); }
+    catch (e) { return { __error: 'E_BRIDGE', message: String(e) }; }
+  }
+  window.mustard = {
+    request: function (o) { return Promise.resolve(call('request', o)); },
+    device: function (o) { return Promise.resolve(call('device', o)); },
+    session: function () { try { return JSON.parse(N.session() || '{}'); } catch (e) { return {}; } },
+    setting: function (k) { try { return N.setting(k); } catch (e) { return ''; } },
+    log: function (m) { try { N.log(String(m)); } catch (e) {} },
+    finish: function (p) { try { N.finish(JSON.stringify(p || {})); } catch (e) {} }
+  };
+})();
+</script>
+"""
+
     /** 把插件包里的文件当作 `https://mustard.local/` 下的资源提供 */
     private fun serveAsset(context: Context, plugin: PluginManifest, path: String): WebResourceResponse? {
         val dir = java.io.File(java.io.File(context.filesDir, "plugins"), plugin.id)
@@ -101,7 +124,13 @@ object PluginRuntime {
             "jpg", "jpeg" -> "image/jpeg"
             else -> "application/octet-stream"
         }
-        return WebResourceResponse(mime, "utf-8", ByteArrayInputStream(file.readBytes()))
+        val bytes = if (mime == "text/html") {
+            String(file.readBytes(), Charsets.UTF_8)
+                .replaceFirst("<head>", "<head>" + FACADE)
+                .replaceFirst("<script", FACADE + "<script")
+                .toByteArray()
+        } else file.readBytes()
+        return WebResourceResponse(mime, "utf-8", ByteArrayInputStream(bytes))
     }
 
     /**
@@ -164,6 +193,9 @@ object PluginRuntime {
                         "screenW" -> context.resources.displayMetrics.widthPixels
                         "screenH" -> context.resources.displayMetrics.heightPixels
                         "density" -> context.resources.displayMetrics.density
+                        "xunleiDeviceId" -> runCatching { com.mustard.app.data.network.XunleiDeviceFingerprint.deviceId() }.getOrDefault("")
+                        "xunleiPeerId" -> runCatching { com.mustard.app.data.network.XunleiDeviceFingerprint.peerId() }.getOrDefault("")
+                        "xunleiDeviceSign" -> runCatching { com.mustard.app.data.network.XunleiDeviceFingerprint.deviceSign() }.getOrDefault("")
                         else -> ""
                     }
                 )
@@ -220,6 +252,17 @@ object PluginRuntime {
             }
 
             val code = conn.responseCode
+            // 响应头（插件要拿 Set-Cookie / x-captcha-token 这类东西）
+            val respHeaders = JSONObject()
+            conn.headerFields.forEach { (k, v) ->
+                if (k != null && v != null && v.isNotEmpty()) {
+                    respHeaders.put(k, v.joinToString("\n"))
+                    if (k.equals("Set-Cookie", ignoreCase = true)) {
+                        val cookies = v.mapNotNull { it.substringBefore(';').takeIf { c -> c.contains('=') } }
+                        if (cookies.isNotEmpty()) respHeaders.put("set-cookie", cookies.joinToString("; "))
+                    }
+                }
+            }
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             conn.disconnect()
@@ -230,6 +273,7 @@ object PluginRuntime {
 
             return JSONObject()
                 .put("status", code)
+                .put("headers", respHeaders)
                 .put("body", bodyValue)
                 .toString()
         }
