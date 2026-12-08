@@ -1,0 +1,93 @@
+name: build-release
+
+# release 包（R8 + 资源压缩）。两种签名：
+#   1) 仓库自带 debug 证书（默认，YUNX_RELEASE_USE_DEBUG_SIGN=1）：免配置、可直接覆盖安装 debug 包
+#   2) 正式证书：在仓库 Secrets 里放 YUNX_KEYSTORE_BASE64 / YUNX_KEYSTORE_PASSWORD / YUNX_KEY_ALIAS / YUNX_KEY_PASSWORD
+#      （四个都齐了会自动优先用正式证书，无需改本文件）
+on:
+  workflow_dispatch:
+    inputs:
+      compile_only:
+        description: '只编译 + 单测，不打包（出包前校验用）'
+        type: boolean
+        default: false
+  push:
+    branches: [ci/release]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # 默认令牌只有 read 权限，删产物需要 actions: write（否则 DELETE 返回 403）
+    permissions:
+      contents: read
+      actions: write
+    env:
+      YUNX_USE_MIRROR: "false"
+      YUNX_RELEASE_USE_DEBUG_SIGN: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 准备正式 keystore（有 secret 时自动启用）
+        env:
+          YUNX_KEYSTORE_BASE64: ${{ secrets.YUNX_KEYSTORE_BASE64 }}
+          YUNX_KEYSTORE_PASSWORD: ${{ secrets.YUNX_KEYSTORE_PASSWORD }}
+          YUNX_KEY_ALIAS: ${{ secrets.YUNX_KEY_ALIAS }}
+          YUNX_KEY_PASSWORD: ${{ secrets.YUNX_KEY_PASSWORD }}
+        run: |
+          if [ -n "$YUNX_KEYSTORE_BASE64" ]; then
+            echo "$YUNX_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            {
+              echo "YUNX_KEYSTORE_FILE=$RUNNER_TEMP/release.p12"
+              echo "YUNX_KEYSTORE_PASSWORD=$YUNX_KEYSTORE_PASSWORD"
+              echo "YUNX_KEY_ALIAS=$YUNX_KEY_ALIAS"
+              echo "YUNX_KEY_PASSWORD=$YUNX_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "使用正式证书签名"
+          else
+            echo "未配置正式证书，使用仓库 debug 证书签名（自测用）"
+          fi
+
+      - name: 单元测试
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest
+
+      - name: 打包 release
+        if: ${{ !inputs.compile_only }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: 上传 APK
+        if: ${{ !inputs.compile_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: yunx-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          # 产物只保留 3 天：即使没人手动清理也不会无限堆积（公开仓库产物占存储额度）
+          retention-days: 3
+
+      # 只留最近 10 个产物，其余删除（每次构建都会跑，即使打包失败也跑）
+      - name: 清理旧产物（保留最近 10 个）
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repo="${{ github.repository }}"
+          keep=10
+          ids=$(gh api --paginate "repos/$repo/actions/artifacts?per_page=100" \
+                  -q '.artifacts[] | "\(.id) \(.created_at)"' | sort -k2 -r | tail -n +$((keep+1)) | awk '{print $1}')
+          if [ -z "$ids" ]; then
+            echo "产物数量未超过 $keep，无需清理"
+            exit 0
+          fi
+          for id in $ids; do
+            echo "删除 artifact $id"
+            gh api -X DELETE "repos/$repo/actions/artifacts/$id" >/dev/null || echo "删除 $id 失败（忽略）"
+          done
+          echo "清理完成"
