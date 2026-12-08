@@ -242,6 +242,14 @@ class AuthBackupManager(
         runCatching { GitHubTokenStore.getToken(context) }.getOrNull()
             ?.takeIf { !it.isNullOrBlank() && (!onlyLoggedIn || GitHubTokenStore.hasToken(context)) }
             ?.let { root.put("githubToken", it) }
+        // 插件登录态（media/drive 插件各自保存的 Cookie/令牌）：
+        // 不放账号条目里，单独一个顶层字段，老版本导入时忽略、新版本读它回填。
+        val pluginSessions = com.mustard.app.plugin.PluginStore.exportSessions(context)
+        if (pluginSessions.isNotEmpty()) {
+            val ps = JSONObject()
+            pluginSessions.forEach { (id, raw) -> ps.put(id, raw) }
+            root.put("pluginSessions", ps)
+        }
         root.toString(2)
     }
 
@@ -262,6 +270,15 @@ class AuthBackupManager(
         val root = JSONObject(json)
         if (root.optString("app") != APP_TAG) {
             throw IllegalArgumentException(AppStrings.get(R.string.em_backup_not_valid))
+        }
+        // 插件登录态：先回填，再走账号恢复；老备份没有这个字段时跳过
+        runCatching {
+            val ps = root.optJSONObject("pluginSessions")
+            if (ps != null) {
+                val map = HashMap<String, String>()
+                ps.keys().forEach { k -> map[k] = ps.optString(k) }
+                if (map.isNotEmpty()) com.mustard.app.plugin.PluginStore.importSessions(context, map)
+            }
         }
         val accounts = root.optJSONArray("accounts") ?: return@withContext 0
         var count = 0
