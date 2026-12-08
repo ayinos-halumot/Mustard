@@ -85,6 +85,8 @@ class YunXApp : Application() {
         scheduleDeepScan(this)
         // 多语言文案取值入口：必须先于任何 ViewModel / 数据层用到 AppStrings.get 的地方装配
         com.mustard.app.util.AppStrings.install(this)
+        // 插件仓库：解包 plugins/ 下的 .mustard，扫描已安装插件（失败不影响启动）
+        runCatching { com.mustard.app.plugin.PluginStore.init(this) }
         com.mustard.app.data.network.XunleiDeviceFingerprint.init(this)
         // 123 云盘的设备标识（loginuuid）：账号密码登录与所有业务请求都要带，必须跨启动保持稳定，
         // 否则服务端会把每次启动都当成新设备（登录更容易被要求过验证）

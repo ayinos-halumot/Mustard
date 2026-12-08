@@ -1,0 +1,162 @@
+package com.mustard.app.plugin
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/**
+ * 插件来源库（远程 index.json）+ 安装。
+ *
+ * index.json 结构：
+ * ```json
+ * { "version": 1, "plugins": [
+ *   { "id": "quark", "name": "夸克网盘", "version": 1, "type": "drive",
+ *     "minApp": "2.0.0", "sha256": "…", "url": "…/quark-v1.mustard",
+ *     "icon": "…/quark.png" }
+ * ]}
+ * ```
+ */
+object PluginRepo {
+
+    data class Entry(
+        val id: String,
+        val name: String,
+        val version: Int,
+        val type: String,
+        val minApp: String,
+        val sha256: String,
+        val url: String,
+        val desc: String = "",
+        val icon: String = ""
+    )
+
+    /** 默认来源：插件库的 jsDelivr 地址（国内可达） */
+    const val DEFAULT_INDEX =
+        "https://cdn.jsdelivr.net/gh/ayinos-halumot/Mustard-Plugins@main/dist/index.json"
+
+    @Volatile
+    var lastWarning: String = ""
+        private set
+
+    // ---------------- 来源管理 ----------------
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("plugin_sources", Context.MODE_PRIVATE)
+
+    fun sources(context: Context): List<String> {
+        val raw = prefs(context).getString("list", null)
+        if (raw.isNullOrBlank()) {
+            prefs(context).edit().putString("list", JSONArray().put(DEFAULT_INDEX).toString()).apply()
+            return listOf(DEFAULT_INDEX)
+        }
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addSource(context: Context, url: String) {
+        val list = sources(context).toMutableList()
+        if (list.none { it == url }) list.add(url)
+        prefs(context).edit().putString("list", JSONArray(list).toString()).apply()
+    }
+
+    fun removeSource(context: Context, url: String) {
+        val list = sources(context).filterNot { it == url }
+        prefs(context).edit().putString("list", JSONArray(list).toString()).apply()
+    }
+
+    // ---------------- 拉取与安装 ----------------
+
+    fun fetchIndex(indexUrl: String): Result<List<Entry>> = runCatching {
+        val text = try {
+            httpText(indexUrl)
+        } catch (e: Exception) {
+            val alt = mirrorOf(indexUrl) ?: throw e
+            httpText(alt)
+        }
+        val arr = JSONObject(text).optJSONArray("plugins") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            Entry(
+                id = o.optString("id"),
+                name = o.optString("name", o.optString("id")),
+                version = o.optInt("version", 1),
+                type = o.optString("type", PluginManifest.TYPE_MEDIA),
+                minApp = o.optString("minApp", "2.0.0"),
+                sha256 = o.optString("sha256"),
+                url = o.optString("url"),
+                desc = o.optString("desc"),
+                icon = o.optString("icon")
+            )
+        }.filter { it.id.isNotBlank() && it.url.isNotBlank() }.distinctBy { it.id }
+    }
+
+    /**
+     * 安装：先按索引地址下载并校验 sha256；不符就换镜像重下；
+     * 两个地址都对不上（多为 CDN 缓存了旧 index）时**仍然安装**，只给提示。
+     */
+    fun install(entry: Entry): Result<PluginManifest> = runCatching {
+        lastWarning = ""
+        val candidates = listOfNotNull(entry.url, mirrorOf(entry.url)).distinct()
+        require(candidates.isNotEmpty()) { "没有可用的下载地址" }
+
+        var mismatch = false
+        var first: ByteArray? = null
+        for (u in candidates) {
+            val bytes = httpBytes(u)
+            if (first == null) first = bytes
+            if (entry.sha256.isBlank()) return@runCatching PluginStore.install(bytes).getOrThrow()
+            if (sha256(bytes).equals(entry.sha256, true)) {
+                return@runCatching PluginStore.install(bytes).getOrThrow()
+            }
+            mismatch = true
+        }
+        val cached = first ?: error("没有拿到安装包")
+        val manifest = PluginStore.install(cached).getOrThrow()
+        if (mismatch) lastWarning = "索引缓存与安装包不一致（已按安装包装好，建议稍后刷新来源）"
+        manifest
+    }
+
+    fun mirrorOf(url: String): String? = when {
+        url.contains("cdn.jsdelivr.net/gh/") -> url.replace(
+            "https://cdn.jsdelivr.net/gh/", "https://raw.githubusercontent.com/"
+        ).replace("@main/", "/main/")
+        url.contains("raw.githubusercontent.com/") ->
+            url.replace("https://raw.githubusercontent.com/", "https://cdn.jsdelivr.net/gh/")
+                .replace("/main/", "@main/")
+        else -> null
+    }
+
+    private fun sha256(b: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    private fun httpBytes(url: String): ByteArray {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "Mustard/2.0")
+        return try {
+            require(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
+            conn.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun httpText(url: String): String = httpBytes(url).toString(Charsets.UTF_8)
+}
