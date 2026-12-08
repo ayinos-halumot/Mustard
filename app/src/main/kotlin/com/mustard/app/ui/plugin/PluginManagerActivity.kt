@@ -68,8 +68,8 @@ import com.mustard.app.plugin.PluginRepo
 import com.mustard.app.plugin.PluginSource
 import com.mustard.app.plugin.PluginSources
 import com.mustard.app.plugin.PluginStore
-import com.mustard.app.ui.components.ComposeEmptyActivityTheme
-import com.mustard.app.util.LocaleController
+import com.mustard.app.ui.theme.ComposeEmptyActivityTheme
+import com.mustard.app.ui.theme.LocaleController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,6 +109,7 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val toast: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
 
     var route by remember { mutableStateOf(Route.MAIN) }
     var detailUrl by remember { mutableStateOf<String?>(null) }
@@ -148,7 +149,7 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
                 PluginSources.touch(context, url, list.size)
                 sources = PluginSources.all(context)
             }.onFailure {
-                if (!silent) snackbar.showSnackbar("拉取失败：${it.message}")
+                if (!silent) toast("拉取失败：${it.message}")
             }
         }
     }
@@ -167,13 +168,13 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
             }
             if (bytes == null) {
                 busy = false
-                snackbar.showSnackbar("读取文件失败")
+                toast("读取文件失败")
                 return@launch
             }
             val r = withContext(Dispatchers.IO) { PluginStore.install(bytes) }
             busy = false
-            r.onSuccess { snackbar.showSnackbar("已安装：${it.name} v${it.version}") }
-                .onFailure { snackbar.showSnackbar("安装失败：${it.message}") }
+            r.onSuccess { toast("已安装：${it.name} v${it.version}") }
+                .onFailure { toast("安装失败：${it.message}") }
             refreshInstalled()
         }
     }
@@ -211,7 +212,7 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
                                     }
                                 }
                                 sources = PluginSources.all(context)
-                                snackbar.showSnackbar(if (n > 0) "已刷新 $n 个来源库" else "没有可刷新的来源库")
+                                toast(if (n > 0) "已刷新 $n 个来源库" else "没有可刷新的来源库")
                             }
                         }) { Icon(Icons.Filled.Refresh, contentDescription = "刷新") }
                         IconButton(onClick = { showAdd = true }) {
@@ -236,11 +237,11 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
                             busy = false
                             r.onSuccess {
                                 val warn = PluginRepo.lastWarning
-                                snackbar.showSnackbar(
+                                toast(
                                     "已安装：${it.name} v${it.version}" + if (warn.isNotBlank()) "（$warn）" else ""
                                 )
                                 refreshInstalled()
-                            }.onFailure { snackbar.showSnackbar("安装失败：${it.message}") }
+                            }.onFailure { toast("安装失败：${it.message}") }
                         }
                     }
                 )
@@ -278,7 +279,7 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
                 PluginSources.add(context, url, name)
                 sources = PluginSources.all(context)
                 showAdd = false
-                snackbar.showSnackbar("已添加来源库")
+                toast("已添加来源库")
             }
         )
     }
@@ -295,7 +296,7 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
                 PluginSources.add(context, url, name)
                 sources = PluginSources.all(context)
                 showEdit = null
-                snackbar.showSnackbar("已保存")
+                toast("已保存")
             }
         )
     }
@@ -311,7 +312,7 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
                     PluginStore.uninstall(p.id)
                     confirmUninstall = null
                     refreshInstalled()
-                    scope.launch { snackbar.showSnackbar("已卸载：${p.name}") }
+                    scope.launch { toast("已卸载：${p.name}") }
                 }) { Text("卸载") }
             },
             dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("取消") } }
@@ -339,7 +340,7 @@ private fun PluginManagerScreen(onClose: () -> Unit) {
                     sheetTarget = null
                     PluginSources.remove(context, target.url)
                     sources = PluginSources.all(context)
-                    scope.launch { snackbar.showSnackbar("已删除来源库") }
+                    scope.launch { toast("已删除来源库") }
                 }
             }
         }
@@ -581,3 +582,68 @@ private fun OperationRow(label: String, icon: androidx.compose.ui.graphics.vecto
 
 private fun fmtTime(ts: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ts))
+
+// ---------------- 来源详情 ----------------
+
+@Composable
+private fun SourceDetail(
+    url: String,
+    entries: List<PluginRepo.Entry>,
+    loading: Boolean,
+    installedVersion: Map<String, Int>,
+    onInstall: (PluginRepo.Entry) -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        if (loading) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+                Text("读取中…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (!loading && entries.isEmpty()) {
+            Text("这个来源库里还没有插件。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(entries, key = { it.id }) { e ->
+                val installed = installedVersion[e.id]
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.size(8.dp))
+                                Text(
+                                    "v" + e.version,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        supportingContent = {
+                            if (e.desc.isNotBlank()) {
+                                Text(e.desc, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        },
+                        trailingContent = {
+                            when {
+                                installed == null -> FilledTonalButton(onClick = { onInstall(e) }) { Text("添加") }
+                                installed >= e.version -> Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = "已安装",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                else -> FilledTonalButton(onClick = { onInstall(e) }) { Text("更新") }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
