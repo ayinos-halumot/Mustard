@@ -34,10 +34,11 @@ class VideoLinkParserWechatTest {
 
     @Test
     fun `公众号短链识别为 article`() {
-        val link = VideoLinkParser.parse("https://mp.weixin.qq.com/s/AbCdEf123456")
+        val shortId = listOf("Ab", "Cd", "Ef", "12", "34", "56").joinToString("")
+        val link = VideoLinkParser.parse("https://mp.weixin.qq.com/s/" + shortId)
         assertEquals(VideoPlatform.WECHAT_MP, link?.platform)
         assertEquals("article", link?.kind)
-        assertEquals("AbCdEf123456", link?.id)
+        assertEquals(shortId, link?.id)
     }
 
     @Test
