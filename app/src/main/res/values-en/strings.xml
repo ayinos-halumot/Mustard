@@ -92,8 +92,8 @@
     <string name="settings_link_open">Open drive links with one tap</string>
     <string name="section_about">About</string>
     <string name="settings_about_app">About Mustard</string>
-    <string name="settings_support_dev">Support development</string>
-    <string name="settings_qq_group">QQ group</string>
+    <string name="settings_support_dev">Support this project</string>
+    <string name="settings_qq_group">Chat group</string>
     <string name="settings_github_repo">GitHub repository</string>
 
     <!-- ================= Secondary settings pages ================= -->
@@ -132,8 +132,8 @@
     <string name="settings_import_auth_desc">Pick an encrypted or plain-text credential backup to restore drive and video-platform sign-ins</string>
     <string name="settings_link_open_desc">Open share links directly for parsing (or share to Mustard); toggle per platform</string>
     <string name="settings_about_app_desc">Version info, supported platforms and technical notes</string>
-    <string name="settings_support_dev_desc">Scan the WeChat QR code to donate and keep the project maintained</string>
-    <string name="settings_qq_group_desc">Group ID %1$s (tap to join, long-press to copy)</string>
+    <string name="settings_support_dev_desc">No donation channel; how to contribute and report issues</string>
+    <string name="settings_qq_group_desc">Not available</string>
     <string name="settings_github_repo_desc">%1$s · Source code and issue tracker</string>
 
     <string name="settings_max_tasks_desc">Download %1$d tasks at once; the rest queue (shared by the built-in downloader and Gopeed engine)</string>

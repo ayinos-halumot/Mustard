@@ -93,8 +93,8 @@
     <string name="settings_link_open">Ouvrir les liens de stockage en un geste</string>
     <string name="section_about">À propos</string>
     <string name="settings_about_app">À propos de Mustard</string>
-    <string name="settings_support_dev">Soutenir le développement</string>
-    <string name="settings_qq_group">Groupe QQ</string>
+    <string name="settings_support_dev">Soutenir ce projet</string>
+    <string name="settings_qq_group">Groupe de discussion</string>
     <string name="settings_github_repo">Dépôt GitHub</string>
 
     <!-- ================= Pages de paramètres secondaires ================= -->
@@ -133,8 +133,8 @@
     <string name="settings_import_auth_desc">Choisir une sauvegarde d\'identifiants chiffrée ou en clair pour restaurer les connexions aux stockages et plateformes vidéo</string>
     <string name="settings_link_open_desc">Ouvrir directement les liens de partage pour analyse (ou partager vers Mustard) ; activable par plateforme</string>
     <string name="settings_about_app_desc">Version, plateformes prises en charge et notes techniques</string>
-    <string name="settings_support_dev_desc">Scannez le code QR WeChat pour faire un don et soutenir le projet</string>
-    <string name="settings_qq_group_desc">Numéro de groupe %1$s (toucher pour rejoindre, appui long pour copier)</string>
+    <string name="settings_support_dev_desc">Aucun canal de don ; comment contribuer et signaler un problème</string>
+    <string name="settings_qq_group_desc">Indisponible</string>
     <string name="settings_github_repo_desc">%1$s · Code source et suivi des problèmes</string>
 
     <string name="settings_max_tasks_desc">Télécharger %1$d tâches à la fois ; les autres attendent (partagé par le téléchargeur intégré et le moteur Gopeed)</string>

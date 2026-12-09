@@ -205,11 +205,11 @@
     <string name="em_backup_password_too_short">バックアップのパスフレーズは 8 文字以上必要です</string>
     <string name="em_backup_not_encrypted">有効な暗号化バックアップファイルではありません</string>
     <string name="em_backup_corrupted">暗号化バックアップファイルが破損しています</string>
-    <string name="em_backup_not_valid">有効な YunX 認証バックアップファイルではありません</string>
+    <string name="em_backup_not_valid">有効な Mustard 認証バックアップファイルではありません</string>
     <string name="em_credential_legacy_key_missing">旧暗号化キーが存在しないため、過去の認証情報を復号できません</string>
 
     <!-- ログ出力 -->
-    <string name="em_log_export_title">YunX ログエクスポート\n</string>
+    <string name="em_log_export_title">Mustard ログエクスポート\n</string>
     <string name="em_log_export_time">エクスポート日時：%1$s\n</string>
     <string name="em_log_app_version">アプリバージョン：%1$s（%2$d）\n</string>
     <string name="em_log_device">デバイス：%1$s %2$s\n</string>

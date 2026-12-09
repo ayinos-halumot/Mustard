@@ -205,11 +205,11 @@
     <string name="em_backup_password_too_short">La phrase secrète de sauvegarde doit contenir au moins 8 caractères</string>
     <string name="em_backup_not_encrypted">Ce n\'est pas un fichier de sauvegarde chiffré valide</string>
     <string name="em_backup_corrupted">Le fichier de sauvegarde chiffré est corrompu</string>
-    <string name="em_backup_not_valid">Ce n\'est pas un fichier de sauvegarde d\'authentification YunX valide</string>
+    <string name="em_backup_not_valid">Ce n\'est pas un fichier de sauvegarde d\'authentification Mustard valide</string>
     <string name="em_credential_legacy_key_missing">L\'ancienne clé de chiffrement n\'existe plus ; les identifiants historiques ne peuvent pas être déchiffrés</string>
 
     <!-- Export des journaux -->
-    <string name="em_log_export_title">Export des journaux YunX\n</string>
+    <string name="em_log_export_title">Export des journaux Mustard\n</string>
     <string name="em_log_export_time">Date d\'export : %1$s\n</string>
     <string name="em_log_app_version">Version de l\'application : %1$s (%2$d)\n</string>
     <string name="em_log_device">Appareil : %1$s %2$s\n</string>

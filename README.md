@@ -1,187 +1,93 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable/icon.png" width="120" alt="云析 YunX" />
+<img src="app/src/main/res/drawable/icon.png" width="120" alt="芥子 Mustard" />
 
-# 云析 · YunX
+# 芥子 · Mustard
 
-**粘贴分享链接，直接高速下载 —— 一个开源的 Android 网盘 / 视频解析下载应用**
-
-识别夸克 / UC / 迅雷 / 百度 / 139 / 123 / 115 / 光鸭 / 蓝奏云 / 蓝奏云优享版 的分享链接并自动匹配提取码；也能解析抖音 / 小红书 / 快手 / 微博 / AcFun / 哔哩哔哩 / Pixiv 的视频与图集。Range 分片并发 + 断点续传，图片 / 视频 / 音频可在线预览。
-
-[![Release](https://img.shields.io/github/v/release/CYQawa/YunX?style=flat-square\&label=release\&color=4C8BF5)](https://github.com/CYQawa/YunX/releases/latest)
-[![Stars](https://img.shields.io/github/stars/CYQawa/YunX?style=flat-square\&logo=github\&color=4C8BF5)](https://github.com/CYQawa/YunX/stargazers)
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)](./LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Android-3DDC84?style=flat-square\&logo=android\&logoColor=white)](#构建)
-[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square\&logo=kotlin\&logoColor=white)](https://kotlinlang.org/)
-[![Compose](https://img.shields.io/badge/Jetpack%20Compose-MD3Expressive-4285F4?style=flat-square\&logo=jetpackcompose\&logoColor=white)](https://developer.android.com/jetpack/compose)
-
-[下载最新版](https://github.com/CYQawa/YunX/releases/latest) · [功能](#功能) · [使用](#使用) · [构建](#构建) · [常见问题](#常见问题)
-
-[![QQ交流群](https://img.shields.io/badge/QQ%E7%BE%A4-635207650-12B7F5?style=flat-square\&logo=qq\&logoColor=white)](http://qm.qq.com/cgi-bin/qm/qr?...\&group_code=635207650)
+**YunX 的插件版 —— 粘贴分享链接，直接高速下载**
 
 </div>
 
 ***
 
-> **云析永远免费开源。** 如果你是在任何地方"花钱买到"的，说明你被骗了，请立即退款。
-> 任何收费版本均为二次打包的诈骗版本，与本项目无关。
+## 这是什么
 
-> **云析使用AGPL-3.0开源协议** 如果你使用了云析的代码，未经授权请遵守协议，同样以AGPL-3.0开放源代码
+芥子（Mustard，包名 `com.mustard.app`）是一个开源的 Android 网盘 / 视频分享链接解析与下载应用。粘贴一条分享链接，它会识别平台、自动匹配提取码、解析出直链，然后多线程分片下载，图片 / 视频 / 音频还能直接在线预览播放。
 
-> 本仓库为 Android 端 App；官方 PC 端见 [YunX-Desktop](https://github.com/tidain/YunX-Desktop)
+## 和 YunX 的关系
 
-## 截图
+**芥子基于 YunX 源码改造**：解析与网盘能力从主工程里拆出来，改以**插件**形式提供（插件从独立仓库安装，按需启用）。
 
-|           <br />          |            <br />           |            <br />            |
-| :-----------------------: | :-------------------------: | :--------------------------: |
-|  ![解析输入](images/Link.jpg) | ![文件列表](images/Parsing.jpg) | ![下载管理](images/Download.jpg) |
-|            解析直链           |             分享解析            |             下载管理             |
-| ![网盘登录](images/Login.jpg) |  ![设置](images/Setting.jpg)  |    ![关于](images/about.jpg)   |
-|            网盘登录           |              设置             |              关于              |
+- 上游 YunX：`https://github.com/CYQawa/YunX`（AGPL-3.0）
+- 本项目：`https://github.com/ayinos-halumot/Mustard`
+- 插件库：`https://github.com/ayinos-halumot/Mustard-Plugins`
+
+因为源自 AGPL-3.0 项目，本仓库继续以 **AGPL-3.0** 发布（见[许可](#许可)）。
 
 ## 功能
 
 - **网盘分享链接解析** —— 识别夸克 / UC / 迅雷 / 百度 / 139 / 123 / 115 / 光鸭 / 蓝奏云 / 蓝奏云优享版 的分享链接，自动匹配提取码
+- **视频链接解析** —— 抖音 / 快手 / 微博 / AcFun 免登录直出直链；小红书需登录；哔哩哔哩登录后画质更高；Pixiv 支持粘贴浏览器 Cookie
+- **高速下载** —— Range 分片并发 + 断点续传，任务保存请求头与固定分片规划
+- **在线预览与播放** —— 图片 / 视频 / 音频直接播放（逐请求带 Referer / Cookie），网盘内的文本文件也能打开
+- **音视频合轨** —— 哔哩哔哩等分轨内容在应用内合轨，不依赖外部 ffmpeg
+- **多账号 / 多平台登录** —— 网盘走 WebView Cookie 或账号密码，凭证以用户口令派生的密钥加密落库，仅存本机
+- **认证备份** —— AES-GCM 加密导出 / 导入网盘与视频平台的登录态
+- **插件体系** —— 解析器与网盘实现以插件形式安装、更新、停用；插件库见上
 
-- **视频链接解析** —— 粘贴抖音 / 快手 / 微博 / AcFun 的分享链接免登录直出直链；小红书需登录后解析；哔哩哔哩登录后画质更高，Pixiv 未登录只能拿到部分公开作品、在「账号」页粘贴浏览器 Cookie 后可解析全部作品（含 R18 与受限作品），哔哩哔哩的音视频分轨由应用内部合轨（不依赖 ffmpeg）
+## 插件库
 
-- **高速下载** —— Range 分片并发 + 断点续传，任务保存请求头与固定分片规划，并发上限 32
+插件不随 APK 打包，运行时从插件库拉取索引：
 
-- **在线预览与播放** —— 图片 / 视频 / 音频直接在线播放（逐请求带上 Referer / Cookie，直链不再 403）；网盘里的常见文本文件也能在线打开
+```
+https://github.com/ayinos-halumot/Mustard-Plugins
+```
 
-- **图集两列网格** —— 图文笔记直接把图铺成两列，点开可翻页 / 双指放大 / 单张下载，长按进入多选批量下载
-
-- **下载自动归组** —— 整个文件夹、或一次批量下载的图片，在下载页收纳成一个可折叠分组
-
-- **临时转存清理** —— 百度 / 迅雷 / 光鸭取链后清理；夸克保留到下载完成或删除任务后清理
-
-- **多平台登录** —— 夸克 / UC / 百度 / 139 / 115 使用 WebView Cookie；迅雷 / 光鸭 使用账号密码 / 短信验证码；123 使用账号密码换取 JWT；蓝奏云 / 蓝奏云优享版 使用账号密码
-
-- **认证备份** —— 使用用户口令派生密钥，以 AES-GCM 加密 Cookie / JWT 备份文件
-
-- **凭证存储** —— 账号 Cookie / JWT、GitHub Token 和下载请求头保存在应用私有数据中；导出的认证备份文件使用用户口令派生的密钥进行 AES-GCM 加密
-
-- **剪贴板识别** —— 复制分享链接后回到应用，提示一键粘贴解析
-
-## 支持平台
-
-**网盘**
-
-- 夸克网盘
-
-- UC 网盘
-
-- 迅雷网盘
-
-- 百度网盘
-
-- 123 云盘
-
-- 139 网盘（和彩云）
-
-- 115 网盘
-
-- 光鸭云盘
-
-- 蓝奏云
-
-- 蓝奏云优享版
-
-**视频 / 图集**
-
-- 抖音
-
-- 小红书
-
-- 快手
-
-- 微博
-
-- AcFun
-
-- 哔哩哔哩（需登录才能解析高清）
-
-- Pixiv（未登录只能拿到部分公开作品；不支持网页登录，可在「账号」页粘贴浏览器 Cookie 以解析全部作品）
-
-> \[!WARNING]
-> **不建议使用百度网盘，可能导致账号被风控！**
-
-> \[!NOTE]
-> 其他网盘与视频平台暂未支持，如有需要请开一个 [issue](https://github.com/CYQawa/YunX/issues)。
-
-## 使用
-
-1. 在「账号」页登录需要使用的网盘账号（需要登录的视频平台也在这里登录）
-2. 在「解析」页粘贴链接（可带提取码）：分享链接解析网盘，视频链接会自动识别平台
-3. 网盘链接浏览分享内容、点击文件获取下载直链；视频链接在结果页直接预览或下载，图片笔记长按可多选
-4. 在「下载」页查看进度，支持暂停 / 继续 / 删除 / 打开
-
-## 技术栈
-
-| 分类    | 选型                                           |
-| ----- | -------------------------------------------- |
-| 语言    | Kotlin                                       |
-| UI    | Jetpack Compose + Material 3                 |
-| 持久化   | Room（KSP 注解处理）+ SharedPreferences            |
-| 网络    | OkHttp 4.12.0（请求 + 分片下载）                     |
-| 预览播放  | Media3 ExoPlayer / Coil 3                    |
-| 音视频合轨 | MediaExtractor + MediaMuxer（系统原生，逐样本重封装不重编码） |
-| 构建    | Gradle + KSP                                 |
+应用内路径：**设置 → 插件管理**（可安装本地插件包，也可从插件库浏览安装）。
 
 ## 构建
 
-要求：minSdk 24，targetSdk 34。
+需要 JDK 17 与 Android SDK（compileSdk 36、minSdk 24）。
 
 ```bash
-git clone https://github.com/CYQawa/YunX.git
+# 1. 克隆（含插件子模块时用 --recurse-submodules）
+git clone https://github.com/ayinos-halumot/Mustard.git
+cd Mustard
+
+# 2. 编译 debug 包
+./gradlew :app:assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+
+# 3. 单元测试
+./gradlew :app:testDebugUnitTest
 ```
 
-用 Android Studio 打开项目直接构建即可。项目在 AndroidIDE 上开发调试，理论上也兼容其它 Android 构建环境。
+Release 包默认走 R8 混淆 + 资源裁剪；签名由四个环境变量提供（`YUNX_KEYSTORE_PATH` / `YUNX_KEYSTORE_PASSWORD` / `YUNX_KEY_ALIAS` / `YUNX_KEY_PASSWORD`），未提供时产出未签名 APK，不影响构建成功。
 
-## 友情推荐
+Windows 上把 `./gradlew` 换成 `gradlew.bat` 即可。
 
-> [文析助手](https://github.com/z7786/wenxi)(提供了部分接口)
+## 使用
+
+1. 复制网盘或视频的分享链接（带口令也行）；
+2. 打开芥子，回到前台会自动提示解析，或直接粘贴进输入框；
+3. 选文件 → 开始下载 / 在线预览。
+
+想装解析能力，先到 **设置 → 插件管理** 从插件库装对应插件。
 
 ## 常见问题
 
-<details>
-<summary><b>百度网盘下载/转存不了？</b></summary>
+**为什么设置里看不到公告？** 本分支没有部署公告服务，远端公告默认关闭（`AnnouncementApi.REMOTE_ENABLED = false`），启动不会拉取任何第三方公告。
 
-你的账号被风控了，见[issue #9](https://github.com/CYQawa/YunX/issues/9)
+**为什么下载某个网盘失败？** 先确认对应插件已安装且是最新版本；网盘接口变动通常由插件更新解决。
 
-</details>
+**认证数据存在哪？** 只存在本机应用私有目录，导出时用你自己的口令加密。
 
-<details>
-<summary><b>有PC端吗？</b></summary>
+## 许可
 
-有。官方 PC 端由协作者 雑魚（[tidain](https://github.com/tidain)）开发维护：[YunX-Desktop](https://github.com/tidain/YunX-Desktop)
+本项目以 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布，全文见 [LICENSE](./LICENSE)。
 
-由于作者没有电脑、无法开发 PC 端，**PC 端的开发与维护由 雑魚 独立负责，作者不参与**；PC 端相关的功能与问题请到对应仓库反馈。
-
-</details>
-
-## 反倒卖
-
-> 云析完全免费开源。如果你下载到要钱的版本，那么你就是被骗了，请立马去退款。
-
-- 倒卖狗 🐶：`qq1360735243`
+它源自 YunX，因此保留上游版权声明与 AGPL-3.0 授权：你可以自由使用、修改、再分发，但**分发修改版时必须同样以 AGPL-3.0 开放源代码**，并保留原有的版权与许可声明。
 
 ## 免责声明
 
-本项目仅供个人学习与技术交流，请勿用于商业用途。下载内容版权归原作者所有，请在下载后 24 小时内删除。使用本项目产生的任何后果由使用者自行承担。
-
-## 开源协议
-
-本项目基于 [GNU AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) 协议开源，详见根目录 [LICENSE](./LICENSE)。
-
-## 贡献者
-
-<sub><sup>Contributors</sup></sub>
-
-<a href="https://github.com/CYQawa/YunX/graphs/contributors">
-  <img alt="contributors" src="https://contrib.rocks/image?repo=CYQawa/YunX" />
-</a>
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/chart?repos=CYQawa/YunX\&type=date\&legend=top-left\&sealed_token=hccCg_4ek01_Sz38X79eMbjM11mNpOZti6_hLoztWW4Zdtx-8FScydd7YTdiCBUWvgpsuGDO70RrUKP-bOfbI3Gw8BnME1zIl5EHA9JWsv--_DDwWPjvKbZiAGNDslG3ZTDZ-Ssiapu7j08W4fPT6emGWaIIuawHoIw3Nic_xQu7hUSVO6_YeJRGRoEy)](https://www.star-history.com/?repos=YunX%2FYunX%2CCYQawa%2FYunX\&type=date\&legend=top-left)
+本应用仅供个人学习与技术交流使用，请勿用于商业用途。解析与下载的内容版权归原作者所有，使用本应用产生的任何后果由使用者自行承担。

@@ -86,7 +86,7 @@ import com.mustard.app.ui.items.logoRes
 import com.mustard.app.util.AppLinks
 
 /**
- * 关于云析页：应用介绍、支持平台、功能特性、技术栈与免责声明。
+ * 关于芥子页：应用介绍、支持平台、功能特性、技术栈与免责声明。
  * Material3 风格：卡片分区 + 主题色 + 动态色适配。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -164,8 +164,19 @@ fun AboutScreen(
             // ---------- 重新预览欢迎界面 ----------
             PreviewOnboardingCard(onClick = onPreviewOnboarding)
 
-            // ---------- 开源仓库 ----------
-            GitHubCard(context)
+            // ---------- 开源仓库 / 插件库 ----------
+            RepoCard(
+                context = context,
+                title = stringResource(R.string.vm_about_open_source_repo),
+                display = AppLinks.GITHUB_REPO_DISPLAY,
+                url = AppLinks.GITHUB_REPO
+            )
+            RepoCard(
+                context = context,
+                title = stringResource(R.string.vm_about_plugins_repo),
+                display = AppLinks.GITHUB_PLUGINS_REPO_DISPLAY,
+                url = AppLinks.GITHUB_PLUGINS_REPO
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -531,12 +542,12 @@ private fun CardIcon(icon: ImageVector) {
     }
 }
 
-/** 开源仓库入口卡片 */
+/** 仓库入口卡片（本项目源码仓库 / 插件库共用，地址由调用方给） */
 @Composable
-private fun GitHubCard(context: android.content.Context) {
+private fun RepoCard(context: android.content.Context, title: String, display: String, url: String) {
     Card(
         onClick = {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.GITHUB_REPO))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             context.startActivity(intent)
         },
         modifier = Modifier.fillMaxWidth(),
@@ -568,12 +579,12 @@ private fun GitHubCard(context: android.content.Context) {
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.vm_about_open_source_repo),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = AppLinks.GITHUB_REPO_DISPLAY,
+                    text = display,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -41,17 +41,17 @@
     <string name="vm_link_target_yunx">yunx:// custom scheme</string>
     <string name="vm_link_target_share">Share menu</string>
     <string name="vm_link_target_process_text">Selected text parsing</string>
-    <string name="vm_link_target_share_sample">Other apps: Share → YunX</string>
-    <string name="vm_link_target_process_text_sample">Long-press selected text → Parse with YunX</string>
+    <string name="vm_link_target_share_sample">Other apps: Share → Mustard</string>
+    <string name="vm_link_target_process_text_sample">Long-press selected text → Parse with Mustard</string>
 
     <!-- Link handling -->
     <string name="vm_link_open_title">Link handling</string>
-    <string name="vm_link_open_intro">Tap a drive share link in a browser or another app and the system will ask which app to use — pick \"YunX\" and check \"Always\", then links will open here for parsing.</string>
-    <string name="vm_link_open_verified_zero">The \"Verified links\" entry in system settings will always stay at 0: verification requires hosting this app\'s verification file (assetlinks.json) on every drive domain\'s server, and none of those domains belong to this project, so a third-party app cannot do it (enabling automatic verification may even make YunX disappear from the chooser entirely).</string>
-    <string name="vm_link_open_manual_associate">The official workaround for third-party apps that cannot verify domains is to associate domains manually: in the system\'s \"Default opening → Open supported links\", check the drive domains for YunX. It works the same as verification (no more chooser), but is recorded under \"Links to open in this app\".</string>
+    <string name="vm_link_open_intro">Tap a drive share link in a browser or another app and the system will ask which app to use — pick \"Mustard\" and check \"Always\", then links will open here for parsing.</string>
+    <string name="vm_link_open_verified_zero">The \"Verified links\" entry in system settings will always stay at 0: verification requires hosting this app\'s verification file (assetlinks.json) on every drive domain\'s server, and none of those domains belong to this project, so a third-party app cannot do it (enabling automatic verification may even make Mustard disappear from the chooser entirely).</string>
+    <string name="vm_link_open_manual_associate">The official workaround for third-party apps that cannot verify domains is to associate domains manually: in the system\'s \"Default opening → Open supported links\", check the drive domains for Mustard. It works the same as verification (no more chooser), but is recorded under \"Links to open in this app\".</string>
     <string name="vm_link_open_disable_hint">Turning an item off = stop handling that kind of link (the system will hand it back to the browser or the drive\'s official app); changes take effect immediately, no restart needed.</string>
     <string name="vm_link_open_open_settings">Associate domains in system settings</string>
-    <string name="vm_link_open_settings_desc">Open \"Default opening → Open supported links\" and check the drive domains you want YunX to handle</string>
+    <string name="vm_link_open_settings_desc">Open \"Default opening → Open supported links\" and check the drive domains you want Mustard to handle</string>
     <string name="vm_link_open_enabled_count">Enabled %1$d / %2$d</string>
     <string name="vm_link_open_enabled_toast">Now handling \"%1$s\" links</string>
     <string name="vm_link_open_disabled_toast">No longer handling \"%1$s\" links</string>
@@ -103,14 +103,14 @@
     <string name="vm_update_open_github_page">Open GitHub page</string>
 
     <!-- About -->
-    <string name="vm_about_title">About YunX</string>
+    <string name="vm_about_title">About Mustard</string>
     <string name="vm_about_intro_title">About the app</string>
-    <string name="vm_about_intro_desc">YunX is a tool for parsing drive / video share links and downloading them at high speed. Paste a link: drive shares can be browsed and downloaded fast; video links are resolved into direct links and original images; images / videos / audio can all be previewed and played online.</string>
+    <string name="vm_about_intro_desc">Mustard (芥子) is a drive / video share-link parser and high-speed downloader forked from the YunX source tree, with parsing and drive support shipped as plugins. Paste a link: drive shares can be browsed and downloaded fast; video links are resolved into direct links and original images; images / videos / audio can be previewed and played online.</string>
     <string name="vm_about_license">This project is open source under GNU AGPL-3.0</string>
-    <string name="vm_about_version_footer">YunX v%1$s · Made with ❤ and deepseek</string>
-    <string name="vm_about_icon">YunX icon</string>
-    <string name="vm_about_app_name">YunX</string>
-    <string name="vm_about_version_name">YunX · v%1$s (%2$d)</string>
+    <string name="vm_about_version_footer">Mustard v%1$s</string>
+    <string name="vm_about_icon">Mustard icon</string>
+    <string name="vm_about_app_name">芥子 / Mustard</string>
+    <string name="vm_about_version_name">Mustard · v%1$s (%2$d)</string>
     <string name="vm_about_tagline">Drive / video link parsing and high-speed downloads</string>
     <string name="vm_about_supported_platforms">Supported platforms</string>
     <string name="vm_about_drives">Drives</string>
@@ -136,25 +136,26 @@
     <string name="vm_about_preview_onboarding_title">Preview welcome screen</string>
     <string name="vm_about_preview_onboarding_desc">Show the first-launch guide again</string>
     <string name="vm_about_open_source_repo">Source repository</string>
+    <string name="vm_about_plugins_repo">Plugin repository</string>
 
     <!-- Support development -->
-    <string name="vm_support_title">Support development</string>
-    <string name="vm_support_tagline">Your support keeps development and updates going</string>
-    <string name="vm_support_free_notice">YunX is completely free and open source; every feature works without donations. If it has helped you and you would like to, scan the code to show your appreciation — your support keeps development and updates going~</string>
-    <string name="vm_support_thanks">Thanks to every supporter ❤</string>
+    <string name="vm_support_title">Support this project</string>
+    <string name="vm_support_tagline">This project takes no donations</string>
+    <string name="vm_support_free_notice">Mustard is completely free and open source, with no sponsorship, donation or payment channel of any kind. The best way to help: report issues, send improvements on GitHub, or share the project with people who need it.</string>
+    <string name="vm_support_thanks">Thanks to everyone who uses and reports</string>
     <string name="vm_support_no_storage_permission">Storage permission not granted; cannot save to gallery</string>
-    <string name="vm_support_saved_to_gallery">Saved to gallery (Pictures/YunX)</string>
+    <string name="vm_support_saved_to_gallery">Saved to gallery (Pictures/Mustard)</string>
     <string name="vm_support_save_failed">Save failed</string>
     <string name="vm_support_saved">Saved to gallery</string>
     <string name="vm_support_save_qr_of">Save QR code for %1$s</string>
-    <string name="vm_support_saved_hint">✓ QR code saved to Gallery/Pictures/YunX</string>
-    <string name="vm_support_role_author">Author CYQawa</string>
-    <string name="vm_support_role_collaborator">Collaborator tidain</string>
-    <string name="vm_support_qr_hint">Save the QR code to your gallery, then open WeChat\'s \"Scan\" to donate</string>
+    <string name="vm_support_saved_hint">✓ QR code saved to Gallery/Pictures/Mustard</string>
+    <string name="vm_support_role_author">Maintainer</string>
+    <string name="vm_support_role_collaborator">Contributor</string>
+    <string name="vm_support_qr_hint">This app provides no payment QR code</string>
     <string name="vm_support_next_card">(Next)</string>
     <string name="vm_support_swipe_hint">Swipe left or right</string>
-    <string name="vm_support_wechat_donate">Donate via WeChat QR</string>
-    <string name="vm_support_qr_content_desc">WeChat donation QR code of %1$s%2$s</string>
+    <string name="vm_support_wechat_donate">Donation policy</string>
+    <string name="vm_support_qr_content_desc">QR code of %1$s%2$s</string>
 
     <!-- Main screen -->
     <string name="vm_main_checking_update">Checking for updates…</string>

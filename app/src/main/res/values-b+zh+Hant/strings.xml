@@ -3,7 +3,7 @@
     ★ 僅供資源覆蓋，無需重複授權頭。
 -->
 <resources>
-    <string name="process_text_action">用雲析解析</string>
+    <string name="process_text_action">用芥子解析</string>
 
     <string name="language_follow_system">跟隨系統</string>
     <string name="language_zh_hans">简体中文</string>
@@ -92,9 +92,9 @@
     <string name="section_link_open">連結喚起</string>
     <string name="settings_link_open">網盤連結一鍵喚起</string>
     <string name="section_about">關於</string>
-    <string name="settings_about_app">關於雲析</string>
-    <string name="settings_support_dev">支持開發</string>
-    <string name="settings_qq_group">QQ 交流群</string>
+    <string name="settings_about_app">關於芥子</string>
+    <string name="settings_support_dev">支持這個專案</string>
+    <string name="settings_qq_group">交流群</string>
     <string name="settings_github_repo">GitHub 儲存庫</string>
 
     <!-- ================= 二級設定頁入口 ================= -->
@@ -131,10 +131,10 @@
     <string name="settings_export_log_desc">匯出崩潰日誌與應用程式資訊，便於排查問題</string>
     <string name="settings_export_auth_desc">使用至少 8 位密碼加密網盤與影音平台的 Cookie/JWT 後匯出</string>
     <string name="settings_import_auth_desc">選擇加密或明文的認證備份檔案，還原網盤與影音平台登入</string>
-    <string name="settings_link_open_desc">點分享連結（或分享到雲析）直接進來解析；可依平台逐個開關</string>
+    <string name="settings_link_open_desc">點分享連結（或分享到芥子）直接進來解析；可依平台逐個開關</string>
     <string name="settings_about_app_desc">版本資訊、支援平台與技術說明</string>
-    <string name="settings_support_dev_desc">微信掃碼捐贈，支持專案持續維護</string>
-    <string name="settings_qq_group_desc">群號 %1$s（點擊加入群聊，長按複製群號）</string>
+    <string name="settings_support_dev_desc">本專案不設捐贈管道，了解如何參與與回報</string>
+    <string name="settings_qq_group_desc">暫無</string>
     <string name="settings_github_repo_desc">%1$s · 檢視原始碼與回報問題</string>
 
     <string name="settings_max_tasks_desc">同時下載 %1$d 個任務，超出的排隊等待（內建下載器與 Gopeed 引擎共用）</string>
@@ -166,7 +166,7 @@
     <string name="option_retry_never">不自動重試</string>
     <string name="option_retry_times">失敗後自動重試 %1$d 次</string>
     <string name="dialog_battery_title">保持背景下載</string>
-    <string name="dialog_battery_message">為確保關閉螢幕後下載不中斷，建議將雲析加入「忽略電池最佳化」白名單。是否前往系統設定？</string>
+    <string name="dialog_battery_message">為確保關閉螢幕後下載不中斷，建議將芥子加入「忽略電池最佳化」白名單。是否前往系統設定？</string>
     <string name="action_go_settings">前往設定</string>
     <string name="action_not_now">暫不</string>
     <string name="dialog_mirror_title">GitHub 下載鏡像</string>

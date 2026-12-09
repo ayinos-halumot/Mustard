@@ -191,8 +191,8 @@
     <string name="rs_save">儲存</string>
 
     <!-- 引導頁 -->
-    <string name="rs_app_name">雲析</string>
-    <string name="rs_app_icon_desc">雲析圖示</string>
+    <string name="rs_app_name">芥子</string>
+    <string name="rs_app_icon_desc">芥子圖示</string>
     <string name="rs_onboarding_tagline">網盤與影片連結解析 · 線上預覽 · 高速下載</string>
     <string name="rs_fact_drives">10 大網盤</string>
     <string name="rs_fact_video_platforms">7 大影片平台</string>
@@ -203,7 +203,7 @@
     <string name="rs_qq_group">QQ 群 %1$s</string>
     <string name="rs_open_qq">開啟 QQ</string>
     <string name="rs_read_before_use">使用前請閱讀</string>
-    <string name="rs_terms_intro">雲析是開源工具，以下是使用條款與免責說明</string>
+    <string name="rs_terms_intro">芥子是開源工具，以下是使用條款與免責說明</string>
     <string name="rs_terms_title">使用者條款</string>
     <string name="rs_terms_1">本應用程式是開源的網盤分享連結解析與下載工具，僅供個人學習、技術交流使用，請勿用於任何商業用途。</string>
     <string name="rs_terms_2">請遵守你所使用網盤的服務條款及當地法律法規；不得利用本應用程式下載、傳播侵權或違法內容。</string>
@@ -221,15 +221,15 @@
 
     <!-- 權限準備 -->
     <string name="rs_permissions_title">權限準備</string>
-    <string name="rs_permissions_intro_required">雲析只用下面這幾項系統授權。儲存權限是 Android 9 及以下儲存檔案的必要權限，必須授權；其餘兩項可以跳過，之後也能在「設定」裡隨時更改</string>
-    <string name="rs_permissions_intro_optional">雲析只用下面這幾項系統授權，都可以跳過，之後也能在「設定」裡隨時更改</string>
+    <string name="rs_permissions_intro_required">芥子只用下面這幾項系統授權。儲存權限是 Android 9 及以下儲存檔案的必要權限，必須授權；其餘兩項可以跳過，之後也能在「設定」裡隨時更改</string>
+    <string name="rs_permissions_intro_optional">芥子只用下面這幾項系統授權，都可以跳過，之後也能在「設定」裡隨時更改</string>
     <string name="rs_perm_notification_title">通知權限</string>
     <string name="rs_perm_notification_desc">下載進度、完成提醒顯示在通知列，也能讓前景服務更穩定地運作；關閉後下載照常進行，只是看不到進度。</string>
     <string name="rs_perm_granted">已開啟</string>
     <string name="rs_perm_grant">授權</string>
     <string name="rs_perm_go_settings">前往設定</string>
     <string name="rs_perm_background_title">背景執行</string>
-    <string name="rs_perm_background_desc">把雲析加入「忽略電池最佳化」白名單，鎖屏或切到背景後下載不會被系統凍結（建議開啟）。</string>
+    <string name="rs_perm_background_desc">把芥子加入「忽略電池最佳化」白名單，鎖屏或切到背景後下載不會被系統凍結（建議開啟）。</string>
     <string name="rs_perm_whitelisted">已加入白名單</string>
     <string name="rs_perm_storage_title">儲存權限</string>
     <string name="rs_perm_storage_desc_required">儲存檔案到系統「下載」目錄需要儲存權限；Android 9 及以下這是必要權限，必須授權才能儲存檔案。</string>

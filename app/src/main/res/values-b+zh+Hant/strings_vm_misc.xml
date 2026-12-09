@@ -41,17 +41,17 @@
     <string name="vm_link_target_yunx">yunx:// 自有協議</string>
     <string name="vm_link_target_share">分享選單</string>
     <string name="vm_link_target_process_text">選取文字解析</string>
-    <string name="vm_link_target_share_sample">其它 App「分享 → 雲析」</string>
-    <string name="vm_link_target_process_text_sample">長按選取文字 →「用雲析解析」</string>
+    <string name="vm_link_target_share_sample">其它 App「分享 → 芥子」</string>
+    <string name="vm_link_target_process_text_sample">長按選取文字 →「用芥子解析」</string>
 
     <!-- 連結喚起 -->
     <string name="vm_link_open_title">連結喚起</string>
-    <string name="vm_link_open_intro">在瀏覽器或其它 App 裡點網盤分享連結，系統會問用哪個應用程式開啟 —— 選「雲析」並勾選「始終」，之後點連結就直接進來解析。</string>
-    <string name="vm_link_open_verified_zero">系統設定裡那個「已驗證的連結」會一直是 0：驗證要求每個網盤網域的伺服器上放置本應用程式的驗證檔案（assetlinks.json），而這些網域都不屬於本專案，第三方 App 無法做到（開啟自動驗證反而可能讓雲析從選擇器裡徹底消失）。</string>
-    <string name="vm_link_open_manual_associate">官方對「無法驗證網域的第三方 App」給出的做法是手動關聯網域：在系統的「預設開啟 → 開啟支援的連結」裡把網盤網域勾給雲析，效果與驗證相同（不再彈選擇器），只是記在「要在此應用程式中開啟的連結」裡。</string>
+    <string name="vm_link_open_intro">在瀏覽器或其它 App 裡點網盤分享連結，系統會問用哪個應用程式開啟 —— 選「芥子」並勾選「始終」，之後點連結就直接進來解析。</string>
+    <string name="vm_link_open_verified_zero">系統設定裡那個「已驗證的連結」會一直是 0：驗證要求每個網盤網域的伺服器上放置本應用程式的驗證檔案（assetlinks.json），而這些網域都不屬於本專案，第三方 App 無法做到（開啟自動驗證反而可能讓芥子從選擇器裡徹底消失）。</string>
+    <string name="vm_link_open_manual_associate">官方對「無法驗證網域的第三方 App」給出的做法是手動關聯網域：在系統的「預設開啟 → 開啟支援的連結」裡把網盤網域勾給芥子，效果與驗證相同（不再彈選擇器），只是記在「要在此應用程式中開啟的連結」裡。</string>
     <string name="vm_link_open_disable_hint">關掉某一項 = 不再接管那種連結（系統會重新交給瀏覽器或網盤官方 App）；改動立即生效，無需重新啟動。</string>
     <string name="vm_link_open_open_settings">去系統設定關聯網域</string>
-    <string name="vm_link_open_settings_desc">開啟「預設開啟 → 開啟支援的連結」，把要接管的網盤網域勾給雲析</string>
+    <string name="vm_link_open_settings_desc">開啟「預設開啟 → 開啟支援的連結」，把要接管的網盤網域勾給芥子</string>
     <string name="vm_link_open_enabled_count">已啟用 %1$d / %2$d</string>
     <string name="vm_link_open_enabled_toast">已接管「%1$s」的連結</string>
     <string name="vm_link_open_disabled_toast">已交出「%1$s」的連結</string>
@@ -103,14 +103,14 @@
     <string name="vm_update_open_github_page">開啟 GitHub 頁面</string>
 
     <!-- 關於 -->
-    <string name="vm_about_title">關於雲析</string>
+    <string name="vm_about_title">關於芥子</string>
     <string name="vm_about_intro_title">應用程式簡介</string>
-    <string name="vm_about_intro_desc">雲析（YunX）是一款網盤 / 影片分享連結解析與高速下載工具。貼上連結即可：網盤分享能瀏覽內容並高速下載，影片連結能解析出直連與原圖，圖片 / 影片 / 音訊都支援線上預覽播放。</string>
+    <string name="vm_about_intro_desc">芥子（Mustard）是基於 YunX 原始碼改造的網盤 / 影片分享連結解析與高速下載工具，解析與網盤能力以外掛形式提供。貼上連結即可：網盤分享能瀏覽內容並高速下載，影片連結能解析出直連與原圖，圖片 / 影片 / 音訊都支援線上預覽播放。</string>
     <string name="vm_about_license">本專案基於 GNU AGPL-3.0 協議開源</string>
-    <string name="vm_about_version_footer">雲析 v%1$s · Made with ❤ and deepseek</string>
-    <string name="vm_about_icon">雲析圖示</string>
-    <string name="vm_about_app_name">雲析</string>
-    <string name="vm_about_version_name">YunX · v%1$s (%2$d)</string>
+    <string name="vm_about_version_footer">芥子 Mustard v%1$s</string>
+    <string name="vm_about_icon">芥子圖示</string>
+    <string name="vm_about_app_name">芥子 / Mustard</string>
+    <string name="vm_about_version_name">Mustard · v%1$s (%2$d)</string>
     <string name="vm_about_tagline">網盤 / 影片連結解析與高速下載</string>
     <string name="vm_about_supported_platforms">支援平台</string>
     <string name="vm_about_drives">網盤</string>
@@ -136,25 +136,26 @@
     <string name="vm_about_preview_onboarding_title">重新預覽歡迎介面</string>
     <string name="vm_about_preview_onboarding_desc">重新展示首次啟動引導頁</string>
     <string name="vm_about_open_source_repo">開源倉庫</string>
+    <string name="vm_about_plugins_repo">外掛儲存庫</string>
 
     <!-- 支持開發 -->
-    <string name="vm_support_title">支持開發</string>
-    <string name="vm_support_tagline">你的支持，是持續維護與更新的動力</string>
-    <string name="vm_support_free_notice">雲析完全免費開源，所有功能無需捐贈即可正常使用。如果你覺得它幫到了你，願意的話可以掃碼表達一下心意，你的支持會成為持續維護與更新的動力～</string>
-    <string name="vm_support_thanks">感謝每一位支持者 ❤</string>
+    <string name="vm_support_title">支持這個專案</string>
+    <string name="vm_support_tagline">本專案不接受任何捐贈</string>
+    <string name="vm_support_free_notice">芥子完全免費開源，沒有贊助、捐贈或任何收款管道。想支持它的話：在 GitHub 回報問題、提交改進，或把它分享給需要的人。</string>
+    <string name="vm_support_thanks">感謝每一位使用與回報的人</string>
     <string name="vm_support_no_storage_permission">未授予儲存權限，無法儲存到相簿</string>
-    <string name="vm_support_saved_to_gallery">已儲存到相簿（Pictures/YunX）</string>
+    <string name="vm_support_saved_to_gallery">已儲存到相簿（Pictures/Mustard）</string>
     <string name="vm_support_save_failed">儲存失敗</string>
     <string name="vm_support_saved">已儲存到相簿</string>
     <string name="vm_support_save_qr_of">儲存 %1$s 的 QR 碼</string>
-    <string name="vm_support_saved_hint">✓ QR 碼已儲存到 相簿/Pictures/YunX</string>
-    <string name="vm_support_role_author">作者 CYQawa</string>
-    <string name="vm_support_role_collaborator">協作者 tidain</string>
-    <string name="vm_support_qr_hint">將 QR 碼儲存到相簿後，開啟微信「掃一掃」即可捐贈</string>
+    <string name="vm_support_saved_hint">✓ QR 碼已儲存到 相簿/Pictures/Mustard</string>
+    <string name="vm_support_role_author">專案維護者</string>
+    <string name="vm_support_role_collaborator">貢獻者</string>
+    <string name="vm_support_qr_hint">本應用程式不提供任何收款 QR 碼</string>
     <string name="vm_support_next_card">（下一張）</string>
     <string name="vm_support_swipe_hint">左右滑動切換</string>
-    <string name="vm_support_wechat_donate">微信掃碼捐贈</string>
-    <string name="vm_support_qr_content_desc">%1$s 的微信捐贈碼%2$s</string>
+    <string name="vm_support_wechat_donate">捐贈說明</string>
+    <string name="vm_support_qr_content_desc">%1$s 的 QR 碼%2$s</string>
 
     <!-- 主介面 -->
     <string name="vm_main_checking_update">正在檢查更新…</string>

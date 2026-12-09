@@ -30,7 +30,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * 应用内公告客户端（远程公告系统 v1.0.0）。
+ * 应用内公告客户端（远端公告为**可选**能力，本分支默认关闭，见 [REMOTE_ENABLED]）。
  *
  * 只用到两个**公开**接口（管理端 `/api/v1/admin/` 系列接口需要 ADMIN_TOKEN，客户端一律不碰）：
  * - `GET /api/v1/announcements?page=&pageSize=`：列表，**不含正文**；
@@ -48,17 +48,22 @@ import java.net.URLEncoder
 object AnnouncementApi {
 
     /**
-     * 公告服务地址（PHP + SQLite 虚拟主机版；接口契约与原 Cloudflare Workers 版完全一致，只有域名与协议变了）。
+     * 远端公告总开关。芥子（Mustard）**没有**自己的公告服务，所以默认关闭。
      *
-     * ★ 当前部署是 **HTTP 明文**，而本项目的 `network_security_config.xml` 全局禁止明文 ⇒
-     *   那里为这个域名单独开了一条 cleartext 例外，**两处必须一起改**：
-     *   后端上 HTTPS 时把这里改回 `https://…` 并删掉那条 `<domain-config>`，
-     *   否则要么请求被系统直接拦掉（`CLEARTEXT communication to … not permitted`），要么白白留个明文口子。
-     *
-     * 图床域名与 API 域名无关：图片直链由服务端给出、客户端直接加载，http 图床同样要在
-     * network_security_config 里放行（见那里的注释），https 图床不受影响。
+     * false 时 [fetchPage] 返回空列表、[fetchDetail] 返回「未配置公告服务」，
+     * 全程不发任何网络请求 —— 既不会拉到上游 YunX 服务端的公告，也不会在启动时弹公告窗。
+     * 将来若要启用自有公告服务：把 [BASE_URL] 填成自己的地址、把这里改成 true 即可，
+     * 上下的解析逻辑不用动（接口契约见 AnnouncementListScreen 的类注释）。
      */
-    const val BASE_URL = "http://yunx.cyqawa.os.kg"
+    const val REMOTE_ENABLED = false
+
+    /**
+     * 公告服务地址。留空 = 未配置：本项目不沿用任何第三方公告源。
+     *
+     * ★ 若填的是 **HTTP 明文**域名，必须同时在 `network_security_config.xml` 里为它开 cleartext 例外，
+     *   否则 OkHttp 会直接抛 `CLEARTEXT communication to … not permitted`（公告永远加载失败）。
+     */
+    const val BASE_URL = ""
 
     /**
      * 列表分页大小 = 接口上限 100。
@@ -68,7 +73,7 @@ object AnnouncementApi {
     const val PAGE_SIZE = 100
 
     /** 公告相关日志统一走这个标签，失败原因一律 E 级打印，方便直接看 logcat 定位 */
-    private const val TAG = "YunX-Announce"
+    private const val TAG = "Mustard-Announce"
 
     /** 发布者（服务端 `publisher` 对象） */
     data class Publisher(val name: String, val avatarUrl: String?)
@@ -115,9 +120,10 @@ object AnnouncementApi {
         data class Failure(val message: String) : Result<Nothing>
     }
 
-    /** 获取公告列表（不含正文）；[page] 从 1 开始 */
-    suspend fun fetchPage(page: Int = 1, pageSize: Int = PAGE_SIZE): Result<Page> =
-        request("/api/v1/announcements?page=$page&pageSize=$pageSize") { data ->
+    /** 获取公告列表（不含正文）；[page] 从 1 开始。远端关闭时直接返回空列表（不发任何请求） */
+    suspend fun fetchPage(page: Int = 1, pageSize: Int = PAGE_SIZE): Result<Page> {
+        if (!REMOTE_ENABLED) return Result.Success(emptyPage(page, pageSize))
+        return request("/api/v1/announcements?page=$page&pageSize=$pageSize") { data ->
             Page(
                 total = data.optInt("total"),
                 page = data.optInt("page", page),
@@ -127,13 +133,26 @@ object AnnouncementApi {
                 list = data.optJSONArray("list")?.let { parseAnnouncementArray(it) } ?: emptyList()
             )
         }
+    }
 
     /**
-     * 获取公告详情（含正文）。
-     * 公告不存在 / 草稿 / 已下架 / 定时未到统一是 `404` + `code 40401`，服务端 message 可直接展示。
+     * 获取公告详情（含正文）。远端关闭时返回「未配置公告服务」，不会访问任何第三方服务端。
+     * （接口约定：公告不存在 / 草稿 / 已下架 / 定时未到统一是 `404` + `code 40401`。）
      */
-    suspend fun fetchDetail(id: String): Result<Announcement> =
-        request("/api/v1/announcements/${encodeId(id)}") { data -> parseAnnouncement(data) }
+    suspend fun fetchDetail(id: String): Result<Announcement> {
+        if (!REMOTE_ENABLED) return Result.Failure(AppStrings.get(R.string.er_announcement_disabled))
+        return request("/api/v1/announcements/${encodeId(id)}") { data -> parseAnnouncement(data) }
+    }
+
+    /** 远端关闭时的空分页结果：列表为空、无下一页，界面按「暂无公告」展示 */
+    private fun emptyPage(page: Int, pageSize: Int) = Page(
+        total = 0,
+        page = page,
+        pageSize = pageSize,
+        totalPages = 0,
+        hasMore = false,
+        list = emptyList(),
+    )
 
     /** 发 GET 请求并解析统一响应结构；所有失败路径都返回 [Result.Failure]（不抛异常） */
     private suspend fun <T> request(path: String, fromData: (JSONObject) -> T): Result<T> =
@@ -143,7 +162,7 @@ object AnnouncementApi {
                 val call = Request.Builder()
                     .url(url)
                     .header("Accept", "application/json")
-                    .header("User-Agent", "YunX")
+                    .header("User-Agent", "Mustard")
                     .get()
                     .build()
                 HttpClients.apiClient().newCall(call).execute().use { resp ->

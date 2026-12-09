@@ -92,8 +92,8 @@
     <string name="settings_link_open">ストレージのリンクをワンタップで開く</string>
     <string name="section_about">このアプリについて</string>
     <string name="settings_about_app">Mustard について</string>
-    <string name="settings_support_dev">開発を支援</string>
-    <string name="settings_qq_group">QQ グループ</string>
+    <string name="settings_support_dev">このプロジェクトを支援</string>
+    <string name="settings_qq_group">交流グループ</string>
     <string name="settings_github_repo">GitHub リポジトリ</string>
 
     <!-- ================= 二次設定ページ ================= -->
@@ -132,8 +132,8 @@
     <string name="settings_import_auth_desc">暗号化または平文の認証バックアップを選び、ストレージと動画サイトのログインを復元します</string>
     <string name="settings_link_open_desc">共有リンクを直接開いて解析（Mustard へ共有も可）。プラットフォームごとに切り替えできます</string>
     <string name="settings_about_app_desc">バージョン情報、対応プラットフォーム、技術説明</string>
-    <string name="settings_support_dev_desc">WeChat の QR コードから寄付して、開発を支援できます</string>
-    <string name="settings_qq_group_desc">グループ番号 %1$s（タップで参加、長押しでコピー）</string>
+    <string name="settings_support_dev_desc">寄付の窓口はありません。参加方法とフィードバックはこちら</string>
+    <string name="settings_qq_group_desc">現在ありません</string>
     <string name="settings_github_repo_desc">%1$s · ソースコードと不具合報告</string>
 
     <string name="settings_max_tasks_desc">同時に %1$d 件をダウンロードし、それ以降は待機します（内蔵ダウンローダーと Gopeed エンジン共通）</string>

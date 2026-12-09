@@ -42,17 +42,17 @@
     <string name="vm_link_target_yunx">Schéma personnalisé yunx://</string>
     <string name="vm_link_target_share">Menu de partage</string>
     <string name="vm_link_target_process_text">Analyse du texte sélectionné</string>
-    <string name="vm_link_target_share_sample">Autres applis : Partager → YunX</string>
-    <string name="vm_link_target_process_text_sample">Appui long sur le texte → Analyser avec YunX</string>
+    <string name="vm_link_target_share_sample">Autres applis : Partager → Mustard</string>
+    <string name="vm_link_target_process_text_sample">Appui long sur le texte → Analyser avec Mustard</string>
 
     <!-- Ouverture des liens -->
     <string name="vm_link_open_title">Ouverture des liens</string>
-    <string name="vm_link_open_intro">Touchez un lien de partage de drive dans un navigateur ou une autre application : le système vous demandera quelle application utiliser. Choisissez « YunX » et cochez « Toujours », puis les liens s\'ouvriront directement ici pour l\'analyse.</string>
-    <string name="vm_link_open_verified_zero">L\'entrée « Liens vérifiés » dans les réglages système restera toujours à 0 : la vérification exige de placer le fichier de vérification de cette application (assetlinks.json) sur le serveur de chaque domaine de drive, et ces domaines n\'appartiennent pas à ce projet, ce qu\'une application tierce ne peut pas faire (activer la vérification automatique peut même faire disparaître YunX du sélecteur).</string>
-    <string name="vm_link_open_manual_associate">La méthode officielle pour les applications tierces qui ne peuvent pas vérifier de domaine est d\'associer les domaines manuellement : dans « Ouverture par défaut → Ouvrir les liens pris en charge » du système, cochez les domaines de drive pour YunX. Le résultat est identique à la vérification (plus de sélecteur), mais ils sont enregistrés dans « Liens à ouvrir dans cette application ».</string>
+    <string name="vm_link_open_intro">Touchez un lien de partage de drive dans un navigateur ou une autre application : le système vous demandera quelle application utiliser. Choisissez « Mustard » et cochez « Toujours », puis les liens s\'ouvriront directement ici pour l\'analyse.</string>
+    <string name="vm_link_open_verified_zero">L\'entrée « Liens vérifiés » dans les réglages système restera toujours à 0 : la vérification exige de placer le fichier de vérification de cette application (assetlinks.json) sur le serveur de chaque domaine de drive, et ces domaines n\'appartiennent pas à ce projet, ce qu\'une application tierce ne peut pas faire (activer la vérification automatique peut même faire disparaître Mustard du sélecteur).</string>
+    <string name="vm_link_open_manual_associate">La méthode officielle pour les applications tierces qui ne peuvent pas vérifier de domaine est d\'associer les domaines manuellement : dans « Ouverture par défaut → Ouvrir les liens pris en charge » du système, cochez les domaines de drive pour Mustard. Le résultat est identique à la vérification (plus de sélecteur), mais ils sont enregistrés dans « Liens à ouvrir dans cette application ».</string>
     <string name="vm_link_open_disable_hint">Désactiver un élément = ne plus prendre en charge ce type de lien (le système le rendra au navigateur ou à l\'application officielle du drive) ; les modifications prennent effet immédiatement, sans redémarrage.</string>
     <string name="vm_link_open_open_settings">Associer les domaines dans les réglages système</string>
-    <string name="vm_link_open_settings_desc">Ouvrez « Ouverture par défaut → Ouvrir les liens pris en charge » et cochez pour YunX les domaines de drive à prendre en charge</string>
+    <string name="vm_link_open_settings_desc">Ouvrez « Ouverture par défaut → Ouvrir les liens pris en charge » et cochez pour Mustard les domaines de drive à prendre en charge</string>
     <string name="vm_link_open_enabled_count">Activés %1$d / %2$d</string>
     <string name="vm_link_open_enabled_toast">Les liens « %1$s » sont désormais pris en charge</string>
     <string name="vm_link_open_disabled_toast">Les liens « %1$s » ne sont plus pris en charge</string>
@@ -104,14 +104,14 @@
     <string name="vm_update_open_github_page">Ouvrir la page GitHub</string>
 
     <!-- À propos -->
-    <string name="vm_about_title">À propos de YunX</string>
+    <string name="vm_about_title">À propos de Mustard</string>
     <string name="vm_about_intro_title">À propos de l\'application</string>
-    <string name="vm_about_intro_desc">YunX est un outil d\'analyse et de téléchargement rapide de liens de partage de drives / vidéos. Collez un lien : les partages de drive peuvent être parcourus et téléchargés rapidement, les liens vidéo sont analysés en liens directs et images originales, et les images / vidéos / audios peuvent être prévisualisés et lus en ligne.</string>
+    <string name="vm_about_intro_desc">Mustard (芥子) analyse les liens de partage de drives et de vidéos et les télécharge rapidement. Il est dérivé du code source de YunX : analyse et prise en charge des drives sont fournies sous forme de plugins. Collez un lien : les partages de drive se parcourent et se téléchargent vite, les liens vidéo donnent un lien direct et les images originales, et images / vidéos / audios se prévisualisent en ligne.</string>
     <string name="vm_about_license">Ce projet est open source sous licence GNU AGPL-3.0</string>
-    <string name="vm_about_version_footer">YunX v%1$s · Made with ❤ and deepseek</string>
-    <string name="vm_about_icon">Icône YunX</string>
-    <string name="vm_about_app_name">YunX</string>
-    <string name="vm_about_version_name">YunX · v%1$s (%2$d)</string>
+    <string name="vm_about_version_footer">Mustard v%1$s</string>
+    <string name="vm_about_icon">Icône Mustard</string>
+    <string name="vm_about_app_name">芥子 / Mustard</string>
+    <string name="vm_about_version_name">Mustard · v%1$s (%2$d)</string>
     <string name="vm_about_tagline">Analyse de liens de drive / vidéo et téléchargements rapides</string>
     <string name="vm_about_supported_platforms">Plateformes prises en charge</string>
     <string name="vm_about_drives">Drives</string>
@@ -137,25 +137,26 @@
     <string name="vm_about_preview_onboarding_title">Revoir l\'écran de bienvenue</string>
     <string name="vm_about_preview_onboarding_desc">Réafficher le guide du premier lancement</string>
     <string name="vm_about_open_source_repo">Dépôt source</string>
+    <string name="vm_about_plugins_repo">Dépôt des plugins</string>
 
     <!-- Soutien au développement -->
-    <string name="vm_support_title">Soutenir le développement</string>
-    <string name="vm_support_tagline">Votre soutien fait vivre la maintenance et les mises à jour</string>
-    <string name="vm_support_free_notice">YunX est entièrement gratuit et open source ; toutes les fonctionnalités sont utilisables sans don. Si l\'application vous a aidé et que vous le souhaitez, scannez le code pour exprimer votre reconnaissance — votre soutien fait vivre la maintenance et les mises à jour~</string>
-    <string name="vm_support_thanks">Merci à chaque soutien ❤</string>
+    <string name="vm_support_title">Soutenir ce projet</string>
+    <string name="vm_support_tagline">Pas de dons pour ce projet</string>
+    <string name="vm_support_free_notice">Mustard est entièrement gratuit et open source, sans parrainage, don ni aucun canal de paiement. Pour aider : signaler un problème, proposer une amélioration sur GitHub, ou partager le projet.</string>
+    <string name="vm_support_thanks">Merci à toutes et à tous pour les retours</string>
     <string name="vm_support_no_storage_permission">Autorisation de stockage non accordée ; impossible d\'enregistrer dans la galerie</string>
-    <string name="vm_support_saved_to_gallery">Enregistré dans la galerie (Pictures/YunX)</string>
+    <string name="vm_support_saved_to_gallery">Enregistré dans la galerie (Pictures/Mustard)</string>
     <string name="vm_support_save_failed">Échec de l\'enregistrement</string>
     <string name="vm_support_saved">Enregistré dans la galerie</string>
     <string name="vm_support_save_qr_of">Enregistrer le QR code de %1$s</string>
-    <string name="vm_support_saved_hint">✓ QR code enregistré dans Galerie/Pictures/YunX</string>
-    <string name="vm_support_role_author">Auteur CYQawa</string>
-    <string name="vm_support_role_collaborator">Collaborateur tidain</string>
-    <string name="vm_support_qr_hint">Enregistrez le QR code dans votre galerie, puis ouvrez « Scanner » dans WeChat pour faire un don</string>
+    <string name="vm_support_saved_hint">✓ QR code enregistré dans Galerie/Pictures/Mustard</string>
+    <string name="vm_support_role_author">Mainteneur</string>
+    <string name="vm_support_role_collaborator">Contributeur</string>
+    <string name="vm_support_qr_hint">Cette application ne fournit aucun QR code de paiement</string>
     <string name="vm_support_next_card">(Suivant)</string>
     <string name="vm_support_swipe_hint">Balayez vers la gauche ou la droite</string>
-    <string name="vm_support_wechat_donate">Faire un don via le QR code WeChat</string>
-    <string name="vm_support_qr_content_desc">QR code de don WeChat de %1$s%2$s</string>
+    <string name="vm_support_wechat_donate">Politique de dons</string>
+    <string name="vm_support_qr_content_desc">QR code de %1$s%2$s</string>
 
     <!-- Écran principal -->
     <string name="vm_main_checking_update">Vérification des mises à jour…</string>

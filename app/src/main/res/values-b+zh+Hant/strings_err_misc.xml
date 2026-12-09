@@ -205,11 +205,11 @@
     <string name="em_backup_password_too_short">備份口令至少 8 位</string>
     <string name="em_backup_not_encrypted">不是有效的加密備份檔案</string>
     <string name="em_backup_corrupted">加密備份檔案已損毀</string>
-    <string name="em_backup_not_valid">不是有效的雲析認證備份檔案</string>
+    <string name="em_backup_not_valid">不是有效的芥子認證備份檔案</string>
     <string name="em_credential_legacy_key_missing">舊加密金鑰已不存在，無法解密歷史憑證</string>
 
     <!-- 日誌匯出 -->
-    <string name="em_log_export_title">雲析（YunX）日誌匯出\n</string>
+    <string name="em_log_export_title">芥子（Mustard）日誌匯出\n</string>
     <string name="em_log_export_time">匯出時間：%1$s\n</string>
     <string name="em_log_app_version">應用程式版本：%1$s（%2$d）\n</string>
     <string name="em_log_device">裝置：%1$s %2$s\n</string>

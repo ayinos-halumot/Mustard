@@ -82,6 +82,7 @@
     <string name="er_announcement_request_failed">Request failed</string>
     <string name="er_announcement_empty_data">Response data is empty</string>
     <string name="er_announcement_parse_failed">Failed to parse data</string>
+    <string name="er_announcement_disabled">No announcement service configured</string>
     <string name="er_time_just_now">Just now</string>
     <string name="er_time_minutes_ago">%1$d min ago</string>
     <string name="er_time_hours_ago">%1$d hr ago</string>
