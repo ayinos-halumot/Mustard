@@ -767,12 +767,12 @@ fun MainScreen(
         ILanzouResolveRepository(ilanzouApi, ilanzouRepository)
     }
     // 视频解析仓库：解析页「视频解析」入口使用（与视频账号页共用同一份 Cookie 账号表）
-    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val pluginCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val videoParseRepository = remember {
         VideoParseRepository(
             VideoAccountRepository(db.videoAccountDao()),
             settings,
-            appContext
+            pluginCtx
         )
     }
     val resolveViewModel: ResolveViewModel = viewModel(
