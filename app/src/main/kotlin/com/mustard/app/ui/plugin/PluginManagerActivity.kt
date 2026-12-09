@@ -116,14 +116,14 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    // 返回手势：二级页先退回插件主页（嵌入式时否则会直接退出到桌面）
-    androidx.activity.compose.BackHandler(enabled = embedded && (route == Route.SOURCES || detailUrl != null)) {
-        if (detailUrl != null) detailUrl = null else route = Route.MAIN
-    }
     val toast: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
 
     var route by remember { mutableStateOf(Route.MAIN) }
     var detailUrl by remember { mutableStateOf<String?>(null) }
+    // 返回手势：二级页先退回插件主页（嵌入式时否则会直接退出到桌面）
+    androidx.activity.compose.BackHandler(enabled = embedded && (route == Route.SOURCES || detailUrl != null)) {
+        if (detailUrl != null) detailUrl = null else route = Route.MAIN
+    }
 
     var installed by remember { mutableStateOf(PluginStore.all()) }
     var sources by remember { mutableStateOf(PluginSources.all(context)) }
@@ -389,7 +389,7 @@ private fun InstalledList(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (embedded) 8.dp else 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(onClick = onInstallFile, modifier = Modifier.weight(1f), enabled = !busy) {
