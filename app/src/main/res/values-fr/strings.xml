@@ -15,6 +15,7 @@
 
     <string name="tab_resolve">Analyse</string>
     <string name="tab_account">Comptes</string>
+    <string name="tab_plugins">Plugins</string>
     <string name="tab_download">Téléchargements</string>
     <string name="tab_settings">Réglages</string>
 

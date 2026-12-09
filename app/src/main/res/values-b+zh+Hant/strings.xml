@@ -15,6 +15,7 @@
 
     <string name="tab_resolve">解析</string>
     <string name="tab_account">帳號</string>
+    <string name="tab_plugins">外掛</string>
     <string name="tab_download">下載</string>
     <string name="tab_settings">設定</string>
 

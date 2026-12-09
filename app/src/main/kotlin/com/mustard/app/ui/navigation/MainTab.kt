@@ -22,10 +22,12 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,7 +46,7 @@ enum class MainTab(
     val unselectedIcon: ImageVector
 ) {
     Resolve(R.string.tab_resolve, Icons.Filled.Link, Icons.Outlined.Link),
-    Drive(R.string.tab_account, Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle),
+    Drive(R.string.tab_plugins, Icons.Filled.Extension, Icons.Filled.Extension),
     Download(R.string.tab_download, Icons.Filled.Download, Icons.Outlined.Download),
     Settings(R.string.tab_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
 }

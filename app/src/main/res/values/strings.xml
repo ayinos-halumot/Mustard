@@ -41,6 +41,7 @@
     <!-- ================= 底部导航 ================= -->
     <string name="tab_resolve">解析</string>
     <string name="tab_account">账号</string>
+    <string name="tab_plugins">插件</string>
     <string name="tab_download">下载</string>
     <string name="tab_settings">设置</string>
 

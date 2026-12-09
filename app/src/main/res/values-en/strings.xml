@@ -14,6 +14,7 @@
 
     <string name="tab_resolve">Resolve</string>
     <string name="tab_account">Accounts</string>
+    <string name="tab_plugins">Plugins</string>
     <string name="tab_download">Downloads</string>
     <string name="tab_settings">Settings</string>
 

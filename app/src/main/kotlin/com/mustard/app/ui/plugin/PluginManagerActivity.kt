@@ -105,7 +105,7 @@ private enum class Route { MAIN, SOURCES }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PluginManagerScreen(onClose: () -> Unit) {
+fun PluginManagerScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
