@@ -128,6 +128,22 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     var installed by remember { mutableStateOf(PluginStore.all()) }
     var sources by remember { mutableStateOf(PluginSources.all(context)) }
     var busy by remember { mutableStateOf(false) }
+    // 从登录页返回后要让账号列表重新读一次（否则登录成功但卡片还显示「登录」）
+    var refreshKey by remember { mutableStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                // 直接读一次（不调用后面才声明的 refreshInstalled，避免局部函数先用后声明）
+                val list = PluginStore.all()
+                installed = list
+                installedVersion = list.associate { it.id to it.version }
+                refreshKey++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     var showAdd by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf<PluginSource?>(null) }
@@ -282,6 +298,7 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                 )
 
                 else -> InstalledList(
+                    refreshKey = refreshKey,
                     plugins = installed,
                     busy = busy,
                     onInstallFile = { picker.launch(arrayOf("*/*")) },
@@ -378,6 +395,7 @@ private fun titleOf(url: String, sources: List<PluginSource>): String =
 
 @Composable
 private fun InstalledList(
+    refreshKey: Int,
     plugins: List<PluginManifest>,
     busy: Boolean,
     onInstallFile: () -> Unit,
@@ -422,6 +440,8 @@ private fun InstalledList(
             }
         }
         items(plugins, key = { it.id }) { p ->
+                @Suppress("UNUSED_EXPRESSION")
+                refreshKey
                 val accounts = PluginAccounts.accounts(context, p.id)
                 val active = PluginAccounts.activeId(context, p.id)
                 val expanded = expandedId == p.id

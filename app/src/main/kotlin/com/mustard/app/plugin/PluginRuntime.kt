@@ -206,12 +206,20 @@ object PluginRuntime {
         @JavascriptInterface
         fun session(): String {
             val acc = PluginAccounts.active(context, plugin.id)
-            return org.json.JSONObject()
+            val out = org.json.JSONObject()
                 .put("cookie", acc?.cookie.orEmpty())
                 .put("accountId", acc?.id.orEmpty())
                 .put("label", acc?.label.orEmpty())
-                .put("extra", acc?.extra.orEmpty())
-                .toString()
+            // ★ extra 里存的是登录时抓到的 token/deviceId 等（JSON 字符串）：展开到顶层，
+            //   否则插件读到的是「字符串里的 JSON」，取不到 token（迅雷取直链会一直 NEED_LOGIN）
+            val extra = acc?.extra.orEmpty()
+            if (extra.isNotBlank()) {
+                runCatching { org.json.JSONObject(extra) }.getOrNull()?.let { e ->
+                    e.keys().forEach { k -> out.put(k, e.opt(k)) }
+                    out.put("extra", extra)
+                }
+            }
+            return out.toString()
         }
 
         @JavascriptInterface
