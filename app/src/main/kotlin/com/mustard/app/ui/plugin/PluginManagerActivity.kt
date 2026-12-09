@@ -518,7 +518,6 @@ private fun InstalledList(
             }
         }
     }
-}
 
 /**
  * 打开插件登录页（新登录 = 新增一个账号）。
