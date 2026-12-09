@@ -83,6 +83,8 @@ import java.util.concurrent.atomic.AtomicLong
 object KernelProvisioner {
 
     /** 内核包仓库：Release 里按 CPU 架构分包（`libgopeed-<abi>.aar`），说明里带「网盘下载」条目 */
+    // 暂时仍指向上游：自己 fork 的仓库还没有 Release（fork 不复制 Release 资产），
+    // 指过去会让内核下载 404。等把 AAR 资产复制到自己的 Release 后再改这里。
     const val KERNEL_REPO = "CYQawa/yunx_gopeed_build"
 
     private const val TAG = "YunX-Kernel"

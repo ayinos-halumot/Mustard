@@ -563,8 +563,8 @@ FileNameText(text = file.fname, style = MaterialTheme.typography.bodyLarge, font
 
 | 通道 | 端点 | 说明 |
 | --- | --- | --- |
-| 正式版（默认） | `RELEASES_LATEST_URL` = `/repos/CYQawa/YunX/releases/latest` | GitHub 只会返回最新的**非** Pre-release、**非** Draft 版本 |
-| 预发布（开关打开） | `RELEASES_LIST_URL` = `/repos/CYQawa/YunX/releases` | 返回数组、按发布时间倒序；取第一条 `draft == false` 且 `tag_name` 非空的版本，因此**可能命中 Pre-release** |
+| 正式版（默认） | `RELEASES_LATEST_URL` = `/repos/ayinos-halumot/Mustard/releases/latest` | GitHub 只会返回最新的**非** Pre-release、**非** Draft 版本 |
+| 预发布（开关打开） | `RELEASES_LIST_URL` = `/repos/ayinos-halumot/Mustard/releases` | 返回数组、按发布时间倒序；取第一条 `draft == false` 且 `tag_name` 非空的版本，因此**可能命中 Pre-release** |
 
 - 统一入口 `UpdateChecker.fetchLatestRelease(includePrerelease: Boolean = false)`；`fetchBody()` 负责 HTTP 与错误文案（403/429 限流提示、404「仓库暂无 Release」），`parseRelease()` 负责解析并回填 `Release.prerelease`。
 - 两个调用点都在 `app/src/main/kotlin/com/mustard/app/ui/MainScreen.kt`（启动检查 + 手动检查），都传 `ThemeController.acceptPrereleaseUpdate`；**切换开关后不会自动重查**，下一次手动检查（或重启后的启动检查）才生效。
@@ -600,8 +600,8 @@ QQ 群号与仓库地址**只允许**写在 `app/src/main/kotlin/com/mustard/app
 | 常量 | 值 | 用在哪 |
 | --- | --- | --- |
 | `AppLinks.QQ_GROUP` | `635207650` | 引导页首页胶囊、设置页「关于」组 |
-| `AppLinks.GITHUB_REPO` | `https://github.com/CYQawa/YunX` | 引导页 / 关于页卡片跳转、设置页「关于」组 |
-| `AppLinks.GITHUB_REPO_DISPLAY` | `github.com/CYQawa/YunX` | 界面文字展示（不带协议头） |
+| `AppLinks.GITHUB_REPO` | `https://github.com/ayinos-halumot/Mustard` | 引导页 / 关于页卡片跳转、设置页「关于」组 |
+| `AppLinks.GITHUB_REPO_DISPLAY` | `github.com/ayinos-halumot/Mustard` | 界面文字展示（不带协议头） |
 
 - 入口清单：`app/src/main/kotlin/com/mustard/app/ui/screens/OnboardingScreen.kt` 的 `QQGroupPill`（欢迎页 GitHub 卡片下方，点击拉起 QQ 群卡片）；
   `app/src/main/kotlin/com/mustard/app/ui/screens/SettingsScreen.kt` 的「关于」组最后两项 —— 「QQ 交流群」（点击拉起 QQ 群卡片，长按复制群号）、
@@ -1199,7 +1199,7 @@ Gopeed 段里还带着：**引擎状态**（未导入内核 / 已导入，未启
 `GopeedEngine.installFromAar`（导入）。
 
 **已核实的硬事实（改之前先信这几条，别再猜）**：
-- 内核仓库 `CYQawa/yunx_gopeed_build` 的 Release：tag `1`（name `Gopeed AAR`），
+- 内核仓库 `ayinos-halumot/yunx_gopeed_build` 的 Release：tag `1`（name `Gopeed AAR`），
   资产是 **4 个按架构分包** `libgopeed-{arm64-v8a, armeabi-v7a, x86_64, x86}.aar` + `SHA256SUMS.txt`；
   body 里正好是 `[网盘下载](https://pan.quark.cn/s/fe29d0d39745)`，被现有的
   `UpdateChecker.netdiskDownloadUrl()` 直接命中（那个正则本来就是给更新弹窗写的，一份两用）。
@@ -1547,7 +1547,7 @@ JSON 那一层只负责把文本拍平成 `Map`。照抄别人的「直接测 JS
 **内核不需要任何改动**（这条先记住，省得白折腾一轮）：
 
 - Gopeed 的 `DownloaderConfig.Init()` **无条件**注册四个 fetcher manager：`hls / http / bt / ed2k`；
-  内核构建 workflow（`CYQawa/yunx_gopeed_build` 的 `build-Gopeed-AAR-Release.yml`）只加了
+  内核构建 workflow（`ayinos-halumot/yunx_gopeed_build` 的 `build-Gopeed-AAR-Release.yml`）只加了
   `-tags nosqlite`（存储相关，与协议无关）⇒ 现有 AAR 里 **BT/磁力/ed2k 全都在**；
 - 磁力走 `internal/protocol/bt`：`schema == "MAGNET"` → `torrent.TorrentSpecFromMagnetUri(req.URL)`，
   DHT 默认开启（`DhtStartingNodes = dht.GlobalBootstrapAddrs`、`PeriodicallyAnnounceTorrentsToDht = true`），
