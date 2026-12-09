@@ -116,6 +116,10 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // 返回手势：二级页先退回插件主页（嵌入式时否则会直接退出到桌面）
+    androidx.activity.compose.BackHandler(enabled = embedded && (route == Route.SOURCES || detailUrl != null)) {
+        if (detailUrl != null) detailUrl = null else route = Route.MAIN
+    }
     val toast: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
 
     var route by remember { mutableStateOf(Route.MAIN) }
@@ -230,7 +234,20 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        val contentModifier = if (embedded) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(padding)
+        Column(contentModifier) {
+            // 嵌入式时没有自带顶栏：二级页（来源库 / 某来源详情）在这里补一行返回
+            if (embedded && (route == Route.SOURCES || detailUrl != null)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = {
+                        if (detailUrl != null) detailUrl = null else route = Route.MAIN
+                    }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                }
+            }
             when {
                 detailUrl != null -> SourceDetail(
                     url = detailUrl!!,
@@ -372,7 +389,7 @@ private fun InstalledList(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (embedded) 8.dp else 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(onClick = onInstallFile, modifier = Modifier.weight(1f), enabled = !busy) {
