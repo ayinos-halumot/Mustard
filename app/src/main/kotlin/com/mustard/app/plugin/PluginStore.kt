@@ -114,7 +114,7 @@ object PluginStore {
     }
 
     /**
-     * 安装 APK 内置的插件包（assets/plugins/*.mustard）。
+     * 安装 APK 内置的插件包（assets 目录 plugins 下的 .mustard 文件）。
      * 只在「同名插件尚未安装」时装，避免覆盖用户从来源库更新过的版本。
      * @return 本次新装的插件 id 列表
      */
