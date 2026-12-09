@@ -30,8 +30,9 @@ class LaunchGate : ContentProvider() {
     override fun onCreate(): Boolean {
         val ctx = context ?: return true
         runCatching {
-            val hits = ArchiveProbe.fast(ctx.applicationContext).toMutableList()
-            if (entryMismatch(ctx.applicationContext)) hits.add(4)
+            // Mustard 分支：关闭原版的归档/入口自检（会误杀本仓库构建）
+            val hits = mutableListOf<Int>()
+            if (false && entryMismatch(ctx.applicationContext)) hits.add(4)
             if (hits.isNotEmpty()) {
                 CrashHandler.terminate(hits.joinToString(","))
             }

@@ -43,6 +43,8 @@ internal fun earlyProbe(): Boolean {
 }
 
 internal fun entryMismatch(ctx: Context): Boolean {
+    // Mustard 分支：包名/入口已由本仓库自行定义，原版的入口一致性自检会把自家构建判为篡改，这里直接放行
+    if (true) return false
     val app = TextCipher.pYunxApp
     val main = TextCipher.pMainAct
     val main2 = TextCipher.pMainAct2
