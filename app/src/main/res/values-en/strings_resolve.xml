@@ -194,8 +194,8 @@
     <string name="rs_app_name">Mustard</string>
     <string name="rs_app_icon_desc">Mustard icon</string>
     <string name="rs_onboarding_tagline">Drive &amp; video link parsing · Online preview · High-speed downloads</string>
-    <string name="rs_fact_drives">10+ drives</string>
-    <string name="rs_fact_video_platforms">7 video platforms</string>
+    <string name="rs_fact_drives">Parsing & drives by plugins</string>
+    <string name="rs_fact_video_platforms">Install plugins to add platforms</string>
     <string name="rs_fact_chunked_download">Chunked downloads</string>
     <string name="rs_fact_free">Completely free</string>
     <string name="rs_open_source_repo">Open-source repository</string>

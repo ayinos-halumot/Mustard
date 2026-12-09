@@ -194,8 +194,8 @@
     <string name="rs_app_name">Mustard</string>
     <string name="rs_app_icon_desc">Icône Mustard</string>
     <string name="rs_onboarding_tagline">Analyse de liens Drive et vidéo · Aperçu en ligne · Téléchargements rapides</string>
-    <string name="rs_fact_drives">10 drives</string>
-    <string name="rs_fact_video_platforms">7 plateformes vidéo</string>
+    <string name="rs_fact_drives">Analyse et drives via plugins</string>
+    <string name="rs_fact_video_platforms">Installez des plugins</string>
     <string name="rs_fact_chunked_download">Téléchargement segmenté</string>
     <string name="rs_fact_free">Entièrement gratuit</string>
     <string name="rs_open_source_repo">Dépôt open source</string>

@@ -194,8 +194,8 @@
     <string name="rs_app_name">芥子</string>
     <string name="rs_app_icon_desc">芥子圖示</string>
     <string name="rs_onboarding_tagline">網盤與影片連結解析 · 線上預覽 · 高速下載</string>
-    <string name="rs_fact_drives">10 大網盤</string>
-    <string name="rs_fact_video_platforms">7 大影片平台</string>
+    <string name="rs_fact_drives">解析與網盘均由外掛提供</string>
+    <string name="rs_fact_video_platforms">裝外掛即可擴充平台</string>
     <string name="rs_fact_chunked_download">分段下載</string>
     <string name="rs_fact_free">完全免費</string>
     <string name="rs_open_source_repo">開源儲存庫</string>
