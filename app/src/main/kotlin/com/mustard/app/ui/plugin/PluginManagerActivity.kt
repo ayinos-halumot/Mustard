@@ -453,9 +453,13 @@ private fun InstalledList(
                                 }
                             }
                             // 登录 / 注销（互斥显示）
+                            // ★ 没有原版登录页、plugin.json 里也没声明 login 的插件（微信 / 微博）不给登录入口：
+                            //   点开只会落到一个没有地址的通用 WebView，等于假入口。
                             if (accounts.isEmpty()) {
-                                IconButton(onClick = { startLogin(context, p) }) {
-                                    Icon(Icons.Filled.AccountCircle, contentDescription = "登录")
+                                if (com.mustard.app.plugin.PluginLoginHostActivity.hasLogin(p)) {
+                                    IconButton(onClick = { startLogin(context, p) }) {
+                                        Icon(Icons.Filled.AccountCircle, contentDescription = "登录")
+                                    }
                                 }
                             } else {
                                 IconButton(onClick = { PluginAccounts.clear(context, p.id) }) {
@@ -516,12 +520,17 @@ private fun InstalledList(
     }
 }
 
-/** 打开插件登录页（新登录 = 新增一个账号） */
+/**
+ * 打开插件登录页（新登录 = 新增一个账号）。
+ *
+ * 走 [com.mustard.app.plugin.PluginLoginHostActivity]：夸克/迅雷/B站/小红书这四个**复用原版登录页**，
+ * 其它插件由它转发给通用 WebView 兜底（见该类的分发规则）。
+ */
 private fun startLogin(context: android.content.Context, p: PluginManifest) {
     runCatching {
         context.startActivity(
-            android.content.Intent(context, com.mustard.app.plugin.PluginLoginActivity::class.java)
-                .putExtra(com.mustard.app.plugin.PluginLoginActivity.EXTRA_PLUGIN_ID, p.id)
+            android.content.Intent(context, com.mustard.app.plugin.PluginLoginHostActivity::class.java)
+                .putExtra(com.mustard.app.plugin.PluginLoginHostActivity.EXTRA_PLUGIN_ID, p.id)
         )
     }
 }

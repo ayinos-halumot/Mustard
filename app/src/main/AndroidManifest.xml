@@ -399,6 +399,12 @@
             android:exported="false"
             android:label="插件登录"
             android:theme="@style/Theme.ComposeEmptyActivity" />
+        <!-- 插件登录宿主：夸克/迅雷/B站/小红书复用原版登录页，其它插件转发给上面的通用登录页 -->
+        <activity
+            android:name=".plugin.PluginLoginHostActivity"
+            android:exported="false"
+            android:label="插件登录"
+            android:theme="@style/Theme.ComposeEmptyActivity" />
         <activity
             android:name=".ui.plugin.PluginManagerActivity"
             android:exported="false"
