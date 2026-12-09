@@ -112,7 +112,7 @@ private enum class Route { MAIN, SOURCES }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PluginManagerScreen(onClose: () -> Unit) {
+fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -195,7 +195,7 @@ fun PluginManagerScreen(onClose: () -> Unit) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            if (!embedded) TopAppBar(
                 title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = {

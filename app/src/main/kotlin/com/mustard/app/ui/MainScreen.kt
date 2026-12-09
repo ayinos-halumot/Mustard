@@ -1303,7 +1303,7 @@ fun MainScreen(
                                     incomingLink = incomingLink,
                                     onIncomingLinkConsumed = onIncomingLinkConsumed
                                 )
-                                MainTab.Drive -> com.mustard.app.ui.plugin.PluginManagerScreen(onClose = {})
+                                MainTab.Drive -> com.mustard.app.ui.plugin.PluginManagerScreen(onClose = {}, embedded = true)
                                 MainTab.Download -> DownloadScreen(
                                     scrollBehavior,
                                     downloadViewModel,

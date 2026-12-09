@@ -280,6 +280,9 @@ class AuthBackupManager(
                 if (map.isNotEmpty()) com.mustard.app.plugin.PluginAccounts.importAll(context, map)
             }
         }
+        // ★ 兼容原版 YunX 导出的认证信息：把网盘/视频平台的凭证同时写进对应插件的账号
+        runCatching { importYunxAccountsToPlugins(root.optJSONArray("accounts"), context) }
+
         val accounts = root.optJSONArray("accounts") ?: return@withContext 0
         var count = 0
         for (i in 0 until accounts.length()) {
@@ -496,4 +499,44 @@ class AuthBackupManager(
 
     private fun timestamp(): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+    /**
+     * 把 YunX 原版备份里的平台凭证映射到同名插件：
+     * quark/xunlei → drive 插件；video:BILIBILI 等 → media 插件。
+     * 这样「用 YunX 导出的备份」导入 Mustard 后，插件登录态直接可用。
+     */
+    private fun importYunxAccountsToPlugins(accounts: org.json.JSONArray?, context: Context) {
+        if (accounts == null) return
+        val map = mapOf(
+            "quark" to "quark",
+            "xunlei" to "xunlei",
+            "video:BILIBILI" to "bilibili",
+            "video:WECHAT_MP" to "wechat-mp",
+            "video:WEIBO" to "weibo",
+            "video:XHS" to "xiaohongshu"
+        )
+        for (i in 0 until accounts.length()) {
+            val o = accounts.optJSONObject(i) ?: continue
+            val platform = o.optString("platform")
+            val pluginId = map[platform] ?: continue
+            val cookie = o.optString("cookie")
+            val token = o.optString("accessToken")
+            if (cookie.isBlank() && token.isBlank()) continue
+            val extra = org.json.JSONObject()
+                .put("token", token)
+                .put("deviceId", o.optString("deviceId"))
+                .put("captchaToken", o.optString("captchaToken"))
+                .toString()
+            com.mustard.app.plugin.PluginAccounts.upsert(
+                context,
+                pluginId,
+                com.mustard.app.plugin.PluginAccounts.Account(
+                    id = "yunx_" + platform.replace(':', '_'),
+                    label = o.optString("nickname").ifBlank { platform },
+                    cookie = cookie,
+                    extra = extra
+                )
+            )
+        }
+    }
+
 }
