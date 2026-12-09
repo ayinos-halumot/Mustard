@@ -387,7 +387,8 @@ private fun InstalledList(
     val context = LocalContext.current
     var expandedId by remember { mutableStateOf<String?>(null) }
 
-    Column(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -401,22 +402,26 @@ private fun InstalledList(
                 Text("来源库")
             }
         }
+        }
         if (busy) {
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.size(8.dp))
-                Text("处理中…", style = MaterialTheme.typography.bodySmall)
+            item {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(8.dp))
+                    Text("处理中…", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         if (plugins.isEmpty()) {
-            Text(
-                "还没有插件。点「来源库」挑一个，或从文件安装。",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(16.dp)
-            )
+            item {
+                Text(
+                    "还没有插件。点「来源库」挑一个，或从文件安装。",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(plugins, key = { it.id }) { p ->
+        items(plugins, key = { it.id }) { p ->
                 val accounts = PluginAccounts.accounts(context, p.id)
                 val active = PluginAccounts.activeId(context, p.id)
                 val expanded = expandedId == p.id
