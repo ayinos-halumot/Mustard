@@ -1,5 +1,12 @@
 package com.mustard.app.ui.plugin
 
+import com.mustard.app.plugin.PluginAccounts
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material3.RadioButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -360,6 +367,9 @@ private fun InstalledList(
     onOpenSources: () -> Unit,
     onUninstall: (PluginManifest) -> Unit
 ) {
+    val context = LocalContext.current
+    var expandedId by remember { mutableStateOf<String?>(null) }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -381,50 +391,116 @@ private fun InstalledList(
                 Text("处理中…", style = MaterialTheme.typography.bodySmall)
             }
         }
-        Text(
-            "已安装插件（${plugins.size}）",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
         if (plugins.isEmpty()) {
             Text(
-                "还没有插件。点上面的「来源库」挑一个，或从文件安装。",
+                "还没有插件。点「来源库」挑一个，或从文件安装。",
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(16.dp)
             )
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(plugins, key = { it.id }) { p ->
+                val accounts = PluginAccounts.accounts(context, p.id)
+                val active = PluginAccounts.activeId(context, p.id)
+                val expanded = expandedId == p.id
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = { PluginIcon(p) },
-                        headlineContent = { Text("${p.name}  v${p.version}") },
-                        supportingContent = {
-                            Column {
-                                Text(
-                                    "${p.id} · ${if (p.type == PluginManifest.TYPE_DRIVE) "网盘" else "媒体解析"}",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (p.description.isNotBlank()) {
-                                    Text(p.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Column {
+                        // 主行：图标 + 名称/版本 + 右侧图标按钮
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PluginIcon(p)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "v" + p.version,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "  ·  " + if (p.type == PluginManifest.TYPE_DRIVE) "网盘" else "解析",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
-                        },
-                        trailingContent = {
+                            // 登录 / 注销（互斥显示）
+                            if (accounts.isEmpty()) {
+                                IconButton(onClick = { startLogin(context, p) }) {
+                                    Icon(Icons.Filled.AccountCircle, contentDescription = "登录")
+                                }
+                            } else {
+                                IconButton(onClick = { PluginAccounts.clear(context, p.id) }) {
+                                    Icon(Icons.Filled.ExitToApp, contentDescription = "注销")
+                                }
+                            }
+                            // 插件设置（有才显示）
+                            if (p.settings.isNotEmpty()) {
+                                IconButton(onClick = { }) {
+                                    Icon(Icons.Filled.Settings, contentDescription = "插件设置")
+                                }
+                            }
+                            // 更多账号 / 展开
+                            if (accounts.isNotEmpty()) {
+                                IconButton(onClick = { expandedId = if (expanded) null else p.id }) {
+                                    Icon(
+                                        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = "账号列表"
+                                    )
+                                }
+                            }
                             IconButton(onClick = { onUninstall(p) }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "卸载")
                             }
                         }
-                    )
+
+                        // 展开：多账号列表（切换 / 删除 / 添加）
+                        if (expanded && accounts.isNotEmpty()) {
+                            HorizontalDivider()
+                            accounts.forEach { acc ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = acc.id == active,
+                                        onClick = { PluginAccounts.setActive(context, p.id, acc.id); expandedId = null }
+                                    )
+                                    Text(
+                                        acc.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = { PluginAccounts.remove(context, p.id, acc.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "删除账号")
+                                    }
+                                }
+                            }
+                            TextButton(
+                                onClick = { startLogin(context, p) },
+                                modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
+                            ) { Text("添加账号") }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** 打开插件登录页（新登录 = 新增一个账号） */
+private fun startLogin(context: android.content.Context, p: PluginManifest) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(context, com.mustard.app.plugin.PluginLoginActivity::class.java)
+                .putExtra(com.mustard.app.plugin.PluginLoginActivity.EXTRA_PLUGIN_ID, p.id)
+        )
     }
 }
 

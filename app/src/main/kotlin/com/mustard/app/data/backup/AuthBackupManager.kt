@@ -244,7 +244,7 @@ class AuthBackupManager(
             ?.let { root.put("githubToken", it) }
         // 插件登录态（media/drive 插件各自保存的 Cookie/令牌）：
         // 不放账号条目里，单独一个顶层字段，老版本导入时忽略、新版本读它回填。
-        val pluginSessions = com.mustard.app.plugin.PluginStore.exportSessions(context)
+        val pluginSessions = com.mustard.app.plugin.PluginAccounts.exportAll(context)
         if (pluginSessions.isNotEmpty()) {
             val ps = JSONObject()
             pluginSessions.forEach { (id, raw) -> ps.put(id, raw) }
@@ -277,7 +277,7 @@ class AuthBackupManager(
             if (ps != null) {
                 val map = HashMap<String, String>()
                 ps.keys().forEach { k -> map[k] = ps.optString(k) }
-                if (map.isNotEmpty()) com.mustard.app.plugin.PluginStore.importSessions(context, map)
+                if (map.isNotEmpty()) com.mustard.app.plugin.PluginAccounts.importAll(context, map)
             }
         }
         val accounts = root.optJSONArray("accounts") ?: return@withContext 0

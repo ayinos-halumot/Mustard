@@ -204,7 +204,15 @@ object PluginRuntime {
         }
 
         @JavascriptInterface
-        fun session(): String = PluginStore.session(context, plugin.id).toString()
+        fun session(): String {
+            val acc = PluginAccounts.active(context, plugin.id)
+            return org.json.JSONObject()
+                .put("cookie", acc?.cookie.orEmpty())
+                .put("accountId", acc?.id.orEmpty())
+                .put("label", acc?.label.orEmpty())
+                .put("extra", acc?.extra.orEmpty())
+                .toString()
+        }
 
         @JavascriptInterface
         fun setting(key: String): String =
@@ -243,7 +251,8 @@ object PluginRuntime {
             headers?.keys()?.forEach { k -> conn.setRequestProperty(k, headers.optString(k)) }
             // 带上插件登录态（session 权限）
             if (plugin.has("session")) {
-                val cookie = PluginStore.session(context, plugin.id).optString("cookie")
+                // 多账号：带「当前生效账号」的 Cookie
+                val cookie = PluginAccounts.cookieForActive(context, plugin.id)
                 if (cookie.isNotBlank()) conn.setRequestProperty("Cookie", cookie)
             }
             if (method != "GET" && body.isNotBlank()) {

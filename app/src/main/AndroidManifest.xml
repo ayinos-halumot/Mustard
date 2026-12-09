@@ -395,6 +395,11 @@
         <!-- 插件管理：本地插件包的安装 / 卸载、插件来源库（index.json）的增删与浏览。
              只在应用内从设置页跳转，exported=false 即可，不需要任何 intent-filter。 -->
         <activity
+            android:name=".plugin.PluginLoginActivity"
+            android:exported="false"
+            android:label="插件登录"
+            android:theme="@style/Theme.ComposeEmptyActivity" />
+        <activity
             android:name=".ui.plugin.PluginManagerActivity"
             android:exported="false"
             android:label="插件"
