@@ -128,6 +128,15 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     var installed by remember { mutableStateOf(PluginStore.all()) }
     var sources by remember { mutableStateOf(PluginSources.all(context)) }
     var busy by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
+    var showEdit by remember { mutableStateOf<PluginSource?>(null) }
+    var confirmUninstall by remember { mutableStateOf<PluginManifest?>(null) }
+    var sheetTarget by remember { mutableStateOf<PluginSource?>(null) }
+
+    // 库内插件（进入某来源时加载）
+    var entries by remember { mutableStateOf<List<PluginRepo.Entry>>(emptyList()) }
+    var detailLoading by remember { mutableStateOf(false) }
+    var installedVersion by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     // 从登录页返回后要让账号列表重新读一次（否则登录成功但卡片还显示「登录」）
     var refreshKey by remember { mutableStateOf(0) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -145,15 +154,7 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    var showAdd by remember { mutableStateOf(false) }
-    var showEdit by remember { mutableStateOf<PluginSource?>(null) }
-    var confirmUninstall by remember { mutableStateOf<PluginManifest?>(null) }
-    var sheetTarget by remember { mutableStateOf<PluginSource?>(null) }
 
-    // 库内插件（进入某来源时加载）
-    var entries by remember { mutableStateOf<List<PluginRepo.Entry>>(emptyList()) }
-    var detailLoading by remember { mutableStateOf(false) }
-    var installedVersion by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
     fun refreshInstalled() {
         installed = PluginStore.all()
