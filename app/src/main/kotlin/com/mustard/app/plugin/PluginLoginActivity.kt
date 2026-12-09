@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -153,6 +154,10 @@ private fun LoginScreen(plugin: PluginManifest, onDone: () -> Unit) {
                             else -> settings.userAgentString
                         }
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        // 与 YunX 登录页一致：站点常用 window.open / alert 完成扫码登录，缺 WebChromeClient 会卡住
+                        webChromeClient = WebChromeClient()
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView, url: String?) {
                                 super.onPageFinished(view, url)
