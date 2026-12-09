@@ -125,7 +125,7 @@ object PluginStore {
         names.filter { it.endsWith(".mustard") }.sorted().forEach { name ->
             val bytes = runCatching { context.assets.open("plugins/" + name).use { it.readBytes() } }.getOrNull()
                 ?: return@forEach
-            val mf = runCatching { install(bytes) }.getOrNull() ?: return@forEach
+            val mf = runCatching { install(bytes).getOrThrow() }.getOrNull() ?: return@forEach
             if (mf.id !in installed) added.add(mf.id)
         }
         return added
