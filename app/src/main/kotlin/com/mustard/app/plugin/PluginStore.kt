@@ -113,6 +113,24 @@ object PluginStore {
         manifest
     }
 
+    /**
+     * 安装 APK 内置的插件包（assets/plugins/*.mustard）。
+     * 只在「同名插件尚未安装」时装，避免覆盖用户从来源库更新过的版本。
+     * @return 本次新装的插件 id 列表
+     */
+    fun installBundled(context: android.content.Context): List<String> {
+        val names = runCatching { context.assets.list("plugins")?.toList() }.getOrNull() ?: return emptyList()
+        val installed = cache.keys.toMutableSet()
+        val added = ArrayList<String>()
+        names.filter { it.endsWith(".mustard") }.sorted().forEach { name ->
+            val bytes = runCatching { context.assets.open("plugins/" + name).use { it.readBytes() } }.getOrNull()
+                ?: return@forEach
+            val mf = runCatching { install(bytes) }.getOrNull() ?: return@forEach
+            if (mf.id !in installed) added.add(mf.id)
+        }
+        return added
+    }
+
     fun uninstall(id: String): Boolean {
         val base = root ?: return false
         cache.remove(id)

@@ -49,6 +49,7 @@ import okhttp3.OkHttpClient
 class VideoParseRepository internal constructor(
     private val accounts: VideoAccountRepository,
     private val settings: SettingsRepository,
+    private val appContext: android.content.Context,
     private val clientProvider: () -> OkHttpClient = { HttpClients.apiClient() }
 ) {
 
@@ -60,6 +61,37 @@ class VideoParseRepository internal constructor(
 
     /** 解析一条已识别的链接；识别到但解析失败一律抛 [VideoParseException] */
     suspend fun parse(link: DetectedVideoLink): VideoParseResult {
+        val resolved = if (link.isShortLink) expandShortLink(link) else link
+
+        // ★ 解析只认插件：命中 media 插件就走插件，命不中直接报「未安装插件」，不再回落到内置解析器
+        val plugin = com.mustard.app.plugin.PluginStore.findFor(resolved.url)
+            ?.takeIf { it.type == com.mustard.app.plugin.PluginManifest.TYPE_MEDIA }
+        if (plugin == null) {
+            throw VideoParseException(
+                VideoParseErrorKind.UNSUPPORTED,
+                "没有插件能处理这个链接：请到「设置 → 插件 → 来源库」安装对应插件"
+            )
+        }
+        val fromPlugin = com.mustard.app.plugin.PluginVideoParser.parse(appContext, plugin, resolved)
+            ?: throw VideoParseException(
+                VideoParseErrorKind.UNSUPPORTED,
+                "插件「${plugin.name}」解析失败（可重试，或在插件页更新该插件）"
+            )
+
+        // 插件结果与内置结果走同一套后处理：去重 + 命名
+        val (deduped, removed) = MediaDedupe.dedupe(fromPlugin.medias)
+        var parsed = fromPlugin.copy(medias = deduped)
+        if (removed > 0) {
+            parsed = parsed.copy(
+                notice = listOf(parsed.notice, "已去重 $removed 条重复媒体").filter { it.isNotBlank() }.joinToString("\n")
+            )
+        }
+        settings.markParsed(resolved.url)
+        return if (settings.mediaNamingDetailed) MediaNaming.detailed(parsed) else parsed
+    }
+
+    /** 旧的内置解析器入口（保留给单测/回退用，运行期不再被调用） */
+    private suspend fun parseLegacy(link: DetectedVideoLink): VideoParseResult {
         val resolved = if (link.isShortLink) expandShortLink(link) else link
         val parser = VideoParsers.of(resolved.platform)
             ?: throw VideoParseException(
