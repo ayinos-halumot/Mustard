@@ -29,7 +29,6 @@ import com.mustard.app.crash.CrashHandler
 import com.mustard.app.data.download.MagnetLink
 import com.mustard.app.ui.MainScreen
 import com.mustard.app.ui.navigation.MainTab
-import com.mustard.app.ui.screens.SafetyNoticeDialog
 import com.mustard.app.ui.theme.ComposeEmptyActivityTheme
 import com.mustard.app.ui.theme.LocaleController
 import com.mustard.app.util.ArchiveProbe
@@ -99,7 +98,6 @@ class MainActivity : ComponentActivity() {
                     incomingAddUrl = pendingAddUrl.value,
                     onIncomingAddUrlConsumed = { pendingAddUrl.value = null }
                 )
-                SafetyNoticeDialog()
             }
         }
     }
