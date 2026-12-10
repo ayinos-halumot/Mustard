@@ -3,6 +3,7 @@ package com.mustard.app.plugin
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -270,6 +271,9 @@ private fun XunleiPluginLogin(db: AppDatabase, onFinish: () -> Unit) {
  * 双写读取 [VideoAccountRepository.activeCookie]（内部走 `VideoAccountDao.getActive(platform.name)`），
  * 平台用 [VideoPlatform] 本身标识，插件 id 与平台名的对应关系单独传（`bilibili` / `xiaohongshu`）。
  *
+ * ★ 读出来之后还要经 [pluginCookieFor] 补一次「登录页主机上的整域 Cookie」：原版落库那份是按
+ *   **裸域**（`https://xiaohongshu.com`）读的，会漏掉 `www.` 上的 host-only Cookie（见该函数注释）。
+ *
  * `newAccount = false`：插件登录就是「登录 / 重新登录」，覆盖该平台当前账号那一行，
  * 与账号页日常重登一致（插件侧的多账号由 [PluginAccounts] 自己维护）。
  */
@@ -299,7 +303,7 @@ private fun VideoPluginLogin(
             if (!synced) {
                 synced = true
                 scope.launch {
-                    val cookie = repository.activeCookie(platform)
+                    val cookie = pluginCookieFor(platform, repository.activeCookie(platform))
                     if (cookie.isNotBlank()) {
                         syncPluginAccount(
                             context = context,
@@ -342,4 +346,56 @@ private fun syncPluginAccount(
         )
     )
     PluginAccounts.setActive(context, pluginId, id)
+}
+
+/**
+ * 插件账号要用的 Cookie = 原版落库的那份 + **按登录页主机再读一次的整域 Cookie**。
+ *
+ * ★ 为什么必须补读（2026-12 探针实测，见 `PluginRuntime.session()` 与插件 `sessionCookie` 的联动）：
+ *   原版登录页存进 `video_account` 的 Cookie 是 `CookieManager.getCookie("https://<cookieDomain>")`
+ *   —— 传的是**裸域**（小红书 `https://xiaohongshu.com`）。Android 的 CookieManager 按 URL 做域匹配，
+ *   落在登录页主机 `www.xiaohongshu.com` 上的 **host-only（响应里没有 Domain 属性）Cookie 用裸域读不到**。
+ *   实测小红书在 `www.xiaohongshu.com` 上下发的 `acw_tc` 就是 host-only（只有 `abRequestId` 带
+ *   `Domain=.xiaohongshu.com`）。这类风控字段丢了，插件就带着「看着有 web_session、其实残缺」的
+ *   Cookie 去要笔记页，只会拿到登录墙 —— 用户看到的就是「登录明明成功了，解析还说需要登录」，
+ *   也就是他说的「假登录」。
+ *
+ * ★ 只做**加法**：以落库那份为准（与原版账号页完全一致），再补上主机上独有的字段，同名一律不覆盖。
+ *   一个字段都不删，所以对 B站 等同样复用本 Activity 的平台不会改变任何现有行为。
+ *
+ * @param saved 原版账号表里的 Cookie（[VideoAccountRepository.activeCookie]）
+ */
+private fun pluginCookieFor(platform: VideoPlatform, saved: String): String {
+    val hosts = LinkedHashSet<String>()
+    // ① 登录真正发生的那个主机（小红书 = www.xiaohongshu.com；B站 = passport.bilibili.com）
+    runCatching { java.net.URI(platform.loginUrl).host }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?.let { hosts.add(it) }
+    // ② 平台声明的 Cookie 域（含 www. 变体）
+    val domain = platform.cookieDomain
+        .removePrefix("https://")
+        .removePrefix("http://")
+        .trimEnd('/')
+    if (domain.isNotBlank()) {
+        hosts.add(domain)
+        if (!domain.startsWith("www.")) hosts.add("www.$domain")
+    }
+
+    val merged = LinkedHashMap<String, String>()
+    fun absorb(raw: String?) {
+        raw.orEmpty().split(';').forEach { part ->
+            val pair = part.trim()
+            val sep = pair.indexOf('=')
+            if (sep <= 0) return@forEach
+            val name = pair.substring(0, sep).trim()
+            val value = pair.substring(sep + 1).trim()
+            if (name.isEmpty() || value.isEmpty()) return@forEach
+            if (!merged.containsKey(name)) merged[name] = value
+        }
+    }
+    absorb(saved)
+    val cookies = CookieManager.getInstance()
+    hosts.forEach { host -> absorb(runCatching { cookies.getCookie("https://$host") }.getOrNull()) }
+    return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
 }

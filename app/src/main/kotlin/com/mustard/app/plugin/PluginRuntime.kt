@@ -243,6 +243,17 @@ object PluginRuntime {
 
         // ---------------- 宿主侧请求实现 ----------------
 
+        /** 插件自己是否已经给了某个请求头（大小写不敏感、空值不算） */
+        private fun hasHeader(headers: JSONObject?, name: String): Boolean {
+            if (headers == null) return false
+            val keys = headers.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key.equals(name, ignoreCase = true) && headers.optString(key).isNotBlank()) return true
+            }
+            return false
+        }
+
         private fun doRequest(url: String, args: JSONObject): String {
             val method = args.optString("method", "GET").uppercase()
             val timeout = args.optInt("timeoutSec", 20).coerceIn(1, 120) * 1000
@@ -258,7 +269,10 @@ object PluginRuntime {
             conn.setRequestProperty("User-Agent", plugin.ua.ifBlank { "Mozilla/5.0 (Linux; Android 14) Mustard/2.0" })
             headers?.keys()?.forEach { k -> conn.setRequestProperty(k, headers.optString(k)) }
             // 带上插件登录态（session 权限）
-            if (plugin.has("session")) {
+            // ★ 插件自己给了 Cookie 头就不再覆盖：插件最清楚自己要哪几个字段（小红书插件就会把
+            //   session().cookie 显式写进请求头）。以前是无条件覆盖，插件写的 Cookie 会被宿主
+            //   静默替换成账号表里那份，排障时从请求上看不出差别，等于白写。
+            if (plugin.has("session") && !hasHeader(headers, "Cookie")) {
                 // 多账号：带「当前生效账号」的 Cookie
                 val cookie = PluginAccounts.cookieForActive(context, plugin.id)
                 if (cookie.isNotBlank()) conn.setRequestProperty("Cookie", cookie)
