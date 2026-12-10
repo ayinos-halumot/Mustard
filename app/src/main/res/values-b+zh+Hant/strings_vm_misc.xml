@@ -113,6 +113,7 @@
     <string name="vm_about_version_name">Mustard · v%1$s (%2$d)</string>
     <string name="vm_about_tagline">網盤 / 影片連結解析與高速下載</string>
     <string name="vm_about_supported_platforms">平台支援（由外掛提供）</string>
+    <string name="vm_about_platforms_hint">網盤與影片平台均以外掛形式提供。到「外掛」頁 → 來源庫安裝所需平台的外掛後，貼上該平台的分享連結即可解析與下載。</string>
     <string name="vm_about_drives">網盤</string>
     <string name="vm_about_video_parsing">影片解析</string>
     <string name="vm_about_feature_netdisk_title">網盤分享解析</string>

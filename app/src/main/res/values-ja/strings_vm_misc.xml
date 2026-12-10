@@ -113,6 +113,7 @@
     <string name="vm_about_version_name">Mustard · v%1$s (%2$d)</string>
     <string name="vm_about_tagline">ドライブ / 動画リンクの解析と高速ダウンロード</string>
     <string name="vm_about_supported_platforms">対応プラットフォーム（プラグイン）</string>
+    <string name="vm_about_platforms_hint">ネットドライブも動画も、各プラットフォームはすべてプラグインとして提供されます。「プラグイン」ページ → ソースライブラリで必要なプラットフォームのプラグインをインストールし、そのプラットフォームの共有リンクを貼り付けると解析・ダウンロードできます。</string>
     <string name="vm_about_drives">ドライブ</string>
     <string name="vm_about_video_parsing">動画解析</string>
     <string name="vm_about_feature_netdisk_title">ドライブ共有の解析</string>

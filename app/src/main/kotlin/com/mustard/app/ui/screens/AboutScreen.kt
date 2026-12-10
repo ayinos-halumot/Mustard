@@ -78,11 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import android.content.Intent
 import android.net.Uri
-import androidx.annotation.DrawableRes
 import com.mustard.app.R
-import com.mustard.app.data.network.SharePlatform
-import com.mustard.app.data.network.video.VideoPlatform
-import com.mustard.app.ui.items.logoRes
 import com.mustard.app.util.AppLinks
 
 /**
@@ -270,19 +266,9 @@ private fun InfoCard(icon: ImageVector, title: String, description: String) {
     }
 }
 
-/** 平台胶囊数据：官方 logo + 名字 */
-private data class PlatformChip(@DrawableRes val logoRes: Int, val name: String)
-
-/** 支持平台卡片：网盘与视频平台各一组，图标用各家官方 logo（见 `PlatformLogos`） */
-@OptIn(ExperimentalLayoutApi::class)
+/** 支持平台卡片：平台由插件提供，这里只给一段安装指引，不再逐家列图标 */
 @Composable
 private fun PlatformCard() {
-    // GitHub 是「当网盘浏览」的附加项，不算网盘平台，不列进这一组
-    val drives = SharePlatform.entries
-        .filter { it != SharePlatform.GITHUB }
-        .map { PlatformChip(it.logoRes(), it.displayName) }
-    val videos = VideoPlatform.entries.map { PlatformChip(it.logoRes(), it.displayName) }
-
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardIcon(Icons.Outlined.Storage)
@@ -294,51 +280,12 @@ private fun PlatformCard() {
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        PlatformChipGroup(label = stringResource(R.string.vm_about_drives), chips = drives)
-        Spacer(modifier = Modifier.height(12.dp))
-        PlatformChipGroup(label = stringResource(R.string.vm_about_video_parsing), chips = videos)
-    }
-}
-
-/** 一组平台胶囊（标题 + 会自动换行的胶囊流） */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PlatformChipGroup(label: String, chips: List<PlatformChip>) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(modifier = Modifier.height(8.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        chips.forEach { chip ->
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // 官方图标按自身形状原样画（不裁圆、不垫底色），理由见 PlatformLogos 的 KDoc
-                    Image(
-                        painter = painterResource(chip.logoRes),
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp),
-                        contentScale = ContentScale.Fit
-                    )
-                    Spacer(modifier = Modifier.width(7.dp))
-                    Text(
-                        text = chip.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-        }
+        Text(
+            text = stringResource(R.string.vm_about_platforms_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 22.sp
+        )
     }
 }
 

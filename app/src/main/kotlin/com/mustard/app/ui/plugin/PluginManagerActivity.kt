@@ -3,7 +3,6 @@ package com.mustard.app.ui.plugin
 import com.mustard.app.plugin.PluginAccounts
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.RadioButton
@@ -485,12 +484,6 @@ private fun InstalledList(
                             } else {
                                 IconButton(onClick = { PluginAccounts.clear(context, p.id) }) {
                                     Icon(Icons.Filled.ExitToApp, contentDescription = "注销")
-                                }
-                            }
-                            // 插件设置（有才显示）
-                            if (p.settings.isNotEmpty()) {
-                                IconButton(onClick = { }) {
-                                    Icon(Icons.Filled.Settings, contentDescription = "插件设置")
                                 }
                             }
                             // 更多账号 / 展开

@@ -113,6 +113,7 @@
     <string name="vm_about_version_name">Mustard · v%1$s (%2$d)</string>
     <string name="vm_about_tagline">网盘 / 视频链接解析与高速下载</string>
     <string name="vm_about_supported_platforms">平台支持（由插件提供）</string>
+    <string name="vm_about_platforms_hint">网盘与视频平台均以插件形式提供。到「插件」页 → 来源库安装所需平台的插件后，粘贴该平台的分享链接即可解析与下载。</string>
     <string name="vm_about_drives">网盘</string>
     <string name="vm_about_video_parsing">视频解析</string>
     <string name="vm_about_feature_netdisk_title">网盘分享解析</string>
