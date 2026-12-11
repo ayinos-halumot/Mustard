@@ -36,7 +36,7 @@ object PluginSources {
             save(context, seed)
             return seed
         }
-        return runCatching {
+        val list = runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
                 val el = arr.opt(i)
@@ -53,6 +53,13 @@ object PluginSources {
                 }
             }.filter { it.url.isNotBlank() }
         }.getOrDefault(emptyList())
+        // 迁移：jsDelivr 有 12h 缓存（会出现「库里已 22 个、客户端只剩 8 个」），
+        // 换成无缓存的 raw 地址，用户无需手动改来源。
+        val legacy = "https://cdn.jsdelivr.net/gh/ayinos-halumot/Mustard-Plugins@main/dist/index.json"
+        if (list.none { it.url == legacy }) return list
+        val migrated = list.map { if (it.url == legacy) it.copy(url = PluginRepo.DEFAULT_INDEX, count = 0, lastCheckAt = 0) else it }
+        save(context, migrated)
+        return migrated
     }
 
     fun save(context: Context, list: List<PluginSource>) {
