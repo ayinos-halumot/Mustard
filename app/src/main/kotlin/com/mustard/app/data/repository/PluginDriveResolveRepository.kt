@@ -39,7 +39,7 @@ import org.json.JSONObject
  * 网盘插件解析仓库：把 `type=drive` 插件的两个动作包成 [ShareResolveRepository]，
  * 使「装了网盘插件就用插件、没装就回退内置仓库」这条调度能在同一个接口后面完成。
  *
- * 插件契约（实现见 `Mustard-Plugins/plugins/*/ui/index.html`）：
+ * 插件契约（实现见 `Mustard-Plugins 里各插件的 ui/index.html`）：
  * - `?action=list&url=<分享链接>&pwd=<提取码，可选>&pdir=<目录 fid，可选>` →
  *   `{ok, drive, shareId, title, files:[{fid,name,size,isDir}]}`
  * - `?action=direct&url=<分享链接>&fid=<文件 fid>&pdir=<所在目录，可选>` →
