@@ -109,11 +109,11 @@ class DiagnosticNetworkInterceptor : Interceptor {
             // JSON: "k":"v"  与  表单: k=v
             out = out.replace(
                 Regex("(?i)(\\"" + k + "\\"\\s*:\\s*\\")([^\\"]*)(\\")"),
-                "$1***$3"
+                "${'$'}1***${'$'}3"
             )
             out = out.replace(
                 Regex("(?i)((?:^|[&?\\s])" + k + "=)([^&\\s]*)"),
-                "$1***"
+                "${'$'}1***"
             )
         }
         return out
