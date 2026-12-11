@@ -35,9 +35,13 @@ object PluginRepo {
         val icon: String = ""
     )
 
-    /** 默认来源：插件库的 jsDelivr 地址（国内可达） */
+    /**
+     * 默认来源：**优先 raw.githubusercontent**（无 CDN 缓存，插件发版立即生效），
+     * jsDelivr 作为镜像回退（国内可达但缓存最长 12 小时，会出现「库里已是 v4、客户端仍看到 v1」）。
+     * 镜像映射见 [mirrorOf]：两边互为备用。
+     */
     const val DEFAULT_INDEX =
-        "https://cdn.jsdelivr.net/gh/ayinos-halumot/Mustard-Plugins@main/dist/index.json"
+        "https://raw.githubusercontent.com/ayinos-halumot/Mustard-Plugins/main/dist/index.json"
 
     @Volatile
     var lastWarning: String = ""
@@ -54,10 +58,19 @@ object PluginRepo {
             prefs(context).edit().putString("list", JSONArray().put(DEFAULT_INDEX).toString()).apply()
             return listOf(DEFAULT_INDEX)
         }
-        return runCatching {
+        val list = runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
         }.getOrDefault(emptyList())
+        // 迁移：老版本默认写入的是 jsDelivr（有 12h 缓存，会出现「库已发新版、客户端仍是旧版」）。
+        // 这里把它换成无缓存的 raw 地址，用户不用手动改来源。
+        val legacy = "https://cdn.jsdelivr.net/gh/ayinos-halumot/Mustard-Plugins@main/dist/index.json"
+        if (list.any { it == legacy } && list.none { it == DEFAULT_INDEX }) {
+            val migrated = list.map { if (it == legacy) DEFAULT_INDEX else it }
+            prefs(context).edit().putString("list", JSONArray(migrated).toString()).apply()
+            return migrated
+        }
+        return list
     }
 
     fun addSource(context: Context, url: String) {
