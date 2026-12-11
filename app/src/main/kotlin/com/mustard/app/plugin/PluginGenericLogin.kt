@@ -156,7 +156,7 @@ object PluginGenericLogin {
         }
         if (spec.smsExtract.isNotEmpty()) {
             val sent = smsCodeVars(plugin, spec, account)
-            sent.failure?.let { return it }
+            sent.failure?.let { return SmsRun(failure = it) }
             vars.putAll(sent.vars)
         }
         val run = runSteps(
