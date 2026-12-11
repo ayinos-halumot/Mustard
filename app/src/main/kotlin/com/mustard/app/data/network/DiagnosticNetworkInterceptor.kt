@@ -97,8 +97,9 @@ class DiagnosticNetworkInterceptor : Interceptor {
      * 诊断日志只该看到结构，不该看到值。命中下列键名时把值替换成 ***。
      */
     private fun redactSensitive(raw: String?): String? {
-        if (raw.isNullOrEmpty()) return raw
-        var out = raw
+        val src: String = raw ?: return null
+        if (src.isEmpty()) return src
+        var out: String = src
         for (k in SENSITIVE_BODY_KEYS) {
             out = out.replace(Regex("""(?i)("$k"\s*:\s*")[^"]*(")"""), "${'$'}1***${'$'}2")
             out = out.replace(Regex("""(?i)((?:^|[&?\s])$k=)[^&\s]*"""), "${'$'}1***")
