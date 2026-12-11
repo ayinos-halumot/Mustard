@@ -410,6 +410,15 @@
             android:exported="false"
             android:label="插件"
             android:theme="@style/Theme.ComposeEmptyActivity" />
+        <!-- 插件授权页：插件用 mustard.openWeb 打开可见 WebView（扫码/滑块/登录），
+             用户点「完成」后宿主抓 Cookie 交回插件。只由插件桥在应用内拉起，exported=false。
+             configChanges 里把会重建 Activity 的变化都吃掉：重建会让用户正在操作的页面白做。 -->
+        <activity
+            android:name=".plugin.PluginWebActivity"
+            android:exported="false"
+            android:label="插件授权"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.ComposeEmptyActivity" />
 
         <!-- 崩溃界面：独立进程运行，避免主线程崩溃后无法展示 UI -->
         <activity

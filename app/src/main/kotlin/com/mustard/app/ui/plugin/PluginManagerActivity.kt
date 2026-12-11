@@ -25,12 +25,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -65,6 +73,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,13 +137,15 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
         if (detailUrl != null) detailUrl = null else route = Route.MAIN
     }
 
-    var installed by remember { mutableStateOf(PluginStore.all()) }
+    var installed by remember { mutableStateOf(PluginStore.allOrdered(context)) }
     var sources by remember { mutableStateOf(PluginSources.all(context)) }
     var busy by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf<PluginSource?>(null) }
     var confirmUninstall by remember { mutableStateOf<PluginManifest?>(null) }
     var sheetTarget by remember { mutableStateOf<PluginSource?>(null) }
+    // 正在编辑设置项的插件（null = 关闭）
+    var settingsTarget by remember { mutableStateOf<PluginManifest?>(null) }
 
     // 库内插件（进入某来源时加载）
     var entries by remember { mutableStateOf<List<PluginRepo.Entry>>(emptyList()) }
@@ -143,7 +158,7 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 // 直接读一次（不调用后面才声明的 refreshInstalled，避免局部函数先用后声明）
-                val list = PluginStore.all()
+                val list = PluginStore.allOrdered(context)
                 installed = list
                 installedVersion = list.associate { it.id to it.version }
                 refreshKey++
@@ -156,7 +171,8 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
 
 
     fun refreshInstalled() {
-        installed = PluginStore.all()
+        // 按用户拖拽过的顺序取：没排过的新插件会自动追加到末尾
+        installed = PluginStore.allOrdered(context)
         installedVersion = installed.associate { it.id to it.version }
     }
 
@@ -303,7 +319,12 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     busy = busy,
                     onInstallFile = { picker.launch(arrayOf("*/*")) },
                     onOpenSources = { route = Route.SOURCES },
-                    onUninstall = { confirmUninstall = it }
+                    onUninstall = { confirmUninstall = it },
+                    onOpenSettings = { settingsTarget = it },
+                    onOrderChanged = { ids ->
+                        PluginStore.saveOrder(context, ids)
+                        refreshInstalled()
+                    }
                 )
             }
         }
@@ -386,6 +407,17 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
             }
         }
     }
+
+    // ---- 插件设置面板（仅当插件声明了 settings 才会被打开） ----
+    settingsTarget?.let { target ->
+        // 用列表里最新的那份清单，避免安装/更新后还拿着旧 settings
+        val fresh = installed.firstOrNull { it.id == target.id } ?: target
+        PluginSettingsSheet(
+            plugin = fresh,
+            onDismiss = { settingsTarget = null },
+            onToast = toast
+        )
+    }
 }
 
 private fun titleOf(url: String, sources: List<PluginSource>): String =
@@ -400,29 +432,95 @@ private fun InstalledList(
     busy: Boolean,
     onInstallFile: () -> Unit,
     onOpenSources: () -> Unit,
-    onUninstall: (PluginManifest) -> Unit
+    onUninstall: (PluginManifest) -> Unit,
+    onOpenSettings: (PluginManifest) -> Unit,
+    onOrderChanged: (List<String>) -> Unit
 ) {
     val context = LocalContext.current
     var expandedId by remember { mutableStateOf<String?>(null) }
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(onClick = onInstallFile, modifier = Modifier.weight(1f), enabled = !busy) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("从文件安装")
+    // 搜索关键词（匹配插件名 / id / 描述，忽略大小写）
+    var query by remember { mutableStateOf("") }
+
+    // 显示顺序：拖拽时就地重排（列表立刻跟手），松手再交给 PluginStore 落盘
+    var order by remember { mutableStateOf(plugins) }
+    LaunchedEffect(plugins.map { it.id }) { order = plugins }
+
+    val listState = rememberLazyListState()
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
+
+    val keyword = query.trim()
+    val shown = if (keyword.isBlank()) order else order.filter { it.matchesQuery(keyword) }
+    // 搜索时列表只是子集，拖完的下标对不上真实顺序 ⇒ 有关键词时先不接拖拽
+    val dragEnabled = keyword.isBlank()
+
+    fun finishDrag(persist: Boolean) {
+        if (draggingId == null) return
+        draggingId = null
+        dragOffset = 0f
+        if (persist) onOrderChanged(order.map { it.id })
+    }
+
+    /** 手指纵向位移 → 判断落在哪张卡片上 → 两张交换，视觉上跟手 */
+    fun dragBy(id: String, dy: Float) {
+        dragOffset += dy
+        val from = order.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val infos = listState.layoutInfo.visibleItemsInfo
+        val current = infos.firstOrNull { it.key?.toString() == id } ?: return
+        val center = current.offset + current.size / 2f + dragOffset
+        val hovered = infos.firstOrNull { info ->
+            info.key?.toString() != id &&
+                center >= info.offset.toFloat() &&
+                center <= (info.offset + info.size).toFloat()
+        } ?: return
+        val to = order.indexOfFirst { it.id == hovered.key?.toString() }
+        if (to < 0 || to == from) return
+        val moved = order.toMutableList()
+        moved.add(to, moved.removeAt(from))
+        order = moved
+        // 换到新槽位后把位移补回来，卡片不会跳
+        dragOffset += (current.offset - hovered.offset).toFloat()
+    }
+
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        item(key = "header-toolbar") {
+            Column(Modifier.fillMaxWidth()) {
+                // 搜索框：圆角 + 放大镜 + 可清除
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    placeholder = { Text("搜索插件：名称 / ID / 描述") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "清除搜索")
+                            }
+                        }
+                    }
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = onInstallFile, modifier = Modifier.weight(1f), enabled = !busy) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("从文件安装")
+                    }
+                    FilledTonalButton(onClick = onOpenSources, modifier = Modifier.weight(1f)) {
+                        Text("来源库")
+                    }
+                }
             }
-            FilledTonalButton(onClick = onOpenSources, modifier = Modifier.weight(1f)) {
-                Text("来源库")
-            }
-        }
         }
         if (busy) {
-            item {
+            item(key = "busy") {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.size(8.dp))
@@ -430,32 +528,67 @@ private fun InstalledList(
                 }
             }
         }
-        if (plugins.isEmpty()) {
-            item {
+        if (order.isEmpty()) {
+            item(key = "empty-none") {
                 Text(
                     "还没有插件。点「来源库」挑一个，或从文件安装。",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(16.dp)
                 )
             }
+        } else if (shown.isEmpty()) {
+            item(key = "empty-search") {
+                Text(
+                    "没有匹配的插件",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
         }
-        items(plugins, key = { it.id }) { p ->
+        items(shown, key = { it.id }) { p ->
                 @Suppress("UNUSED_EXPRESSION")
                 refreshKey
                 val accounts = PluginAccounts.accounts(context, p.id)
                 val active = PluginAccounts.activeId(context, p.id)
                 val expanded = expandedId == p.id
+                val dragging = draggingId == p.id
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .zIndex(if (dragging) 1f else 0f)
+                        // 拖拽中只做视觉位移，不参与布局测量
+                        .graphicsLayer {
+                            translationY = if (dragging) dragOffset else 0f
+                            shadowElevation = if (dragging) 16f else 0f
+                        }
+                        .pluginDrag(
+                            enabled = dragEnabled,
+                            onDragStart = {
+                                // 收起展开的账号列表，让卡片高度一致，换位更准
+                                expandedId = null
+                                draggingId = p.id
+                                dragOffset = 0f
+                            },
+                            onDrag = { dy -> dragBy(p.id, dy) },
+                            onDragEnd = { finishDrag(true) }
+                        ),
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     Column {
-                        // 主行：图标 + 名称/版本 + 右侧图标按钮
+                        // 主行：拖拽手柄 + 图标 + 名称/版本 + 右侧图标按钮
                         Row(
-                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // 拖拽手柄（长按整张卡片也能发起拖拽）
+                            Icon(
+                                Icons.Filled.Menu,
+                                contentDescription = if (dragEnabled) "拖动排序" else "拖动排序（搜索时不可用）",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 2.dp).size(20.dp)
+                            )
                             PluginIcon(p)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
@@ -470,6 +603,12 @@ private fun InstalledList(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+                            // 插件设置：只有声明了 settings 的插件才显示齿轮
+                            if (p.settings.isNotEmpty()) {
+                                IconButton(onClick = { onOpenSettings(p) }) {
+                                    Icon(Icons.Filled.Settings, contentDescription = "插件设置")
                                 }
                             }
                             // 登录 / 注销（互斥显示）
@@ -767,3 +906,181 @@ private fun SourceDetail(
         }
     }
 }
+
+// ---------------- 搜索 / 拖拽排序 ----------------
+
+/**
+ * 搜索匹配规则：插件名、插件 id、描述三者任一包含关键词即命中，忽略大小写。
+ * 关键词为空视为全部命中（由调用方决定要不要过滤）。
+ */
+private fun PluginManifest.matchesQuery(keyword: String): Boolean {
+    val k = keyword.lowercase()
+    if (k.isBlank()) return true
+    return name.lowercase().contains(k) ||
+        id.lowercase().contains(k) ||
+        description.lowercase().contains(k)
+}
+
+/**
+ * 长按发起拖拽。挂在整张卡片上，所以长按卡片任意空白处都能拖，点按钮不受影响
+ * （子按钮先消费点击，只有没被子元素接住的按下才会进到这里）。
+ */
+private fun Modifier.pluginDrag(
+    enabled: Boolean,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit
+): Modifier =
+    if (!enabled) this
+    else this.pointerInput(enabled) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { onDragStart() },
+            onDrag = { change, dragAmount ->
+                change.consume()
+                onDrag(dragAmount.y)
+            },
+            onDragEnd = { onDragEnd() },
+            onDragCancel = { onDragEnd() }
+        )
+    }
+
+// ---------------- 插件设置面板 ----------------
+
+private const val TAG_SETTINGS = "MustardPluginSettings"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginSettingsSheet(
+    plugin: PluginManifest,
+    onDismiss: () -> Unit,
+    onToast: (String) -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(plugin.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(
+                "插件设置 · v${plugin.version}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            plugin.settings.forEach { spec ->
+                PluginSettingRow(plugin = plugin, spec = spec, onToast = onToast)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
+}
+
+/**
+ * 单个设置项。四种类型都在这里渲染：
+ * - switch：开关，立刻落盘
+ * - select：单选（选项来自 plugin.json 的 options，点一下即存）
+ * - input：输入框；secret=true 用密码样式（•••）
+ * - button：只回调，不存值（动作由插件自己处理）
+ */
+@Composable
+private fun PluginSettingRow(
+    plugin: PluginManifest,
+    spec: PluginManifest.SettingSpec,
+    onToast: (String) -> Unit
+) {
+    val context = LocalContext.current
+    // 当前值：SharedPreferences 里存过的优先，没存过就用清单里声明的 default
+    var value by remember(spec.key) {
+        mutableStateOf(PluginStore.setting(context, plugin.id, spec.key) ?: spec.default)
+    }
+
+    fun save(v: String) {
+        value = v
+        PluginStore.putSetting(context, plugin.id, spec.key, v)
+    }
+
+    when (spec.type) {
+        PluginManifest.SettingType.SWITCH -> Row(
+            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(spec.label, style = MaterialTheme.typography.bodyLarge)
+                SettingDescribe(spec.describe)
+            }
+            Switch(checked = isOn(value), onCheckedChange = { save(it.toString()) })
+        }
+
+        PluginManifest.SettingType.SELECT -> Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            Text(spec.label, style = MaterialTheme.typography.bodyLarge)
+            SettingDescribe(spec.describe)
+            val shown = spec.options.firstOrNull { it.first == value }?.second ?: value
+            Text(
+                if (shown.isBlank()) "未选择" else shown,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            spec.options.forEach { option ->
+                val optValue = option.first
+                val optLabel = option.second
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { save(optValue) }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = optValue == value, onClick = { save(optValue) })
+                    Text(optLabel, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        PluginManifest.SettingType.INPUT -> Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { save(it) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(spec.label) },
+                singleLine = true,
+                visualTransformation =
+                    if (spec.secret) PasswordVisualTransformation() else VisualTransformation.None
+            )
+            SettingDescribe(spec.describe)
+        }
+
+        PluginManifest.SettingType.BUTTON -> Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            OutlinedButton(onClick = {
+                // 按钮项只回调：宿主不存值，具体动作由插件在下次运行时自己处理
+                android.util.Log.i(TAG_SETTINGS, "button setting: ${plugin.id}/${spec.key}")
+                onToast("「${spec.label}」由插件处理")
+            }) { Text(spec.label) }
+            SettingDescribe(spec.describe)
+        }
+
+        else -> Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            Text(spec.label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "不支持的设置类型：${spec.type}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingDescribe(text: String) {
+    if (text.isBlank()) return
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** 布尔值的宽松解析：`true` / `1` 都算开 */
+private fun isOn(raw: String): Boolean = raw.equals("true", true) || raw == "1"

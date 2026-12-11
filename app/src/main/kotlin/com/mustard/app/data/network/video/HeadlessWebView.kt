@@ -92,6 +92,12 @@ object HeadlessWebView {
     }
 
     /**
+     * 当前前台 Activity（插件桥的隐藏 WebView 也复用它来挂窗口）。
+     * 没有前台 Activity 时返回 null —— 调用方要能接受「挂不上窗口」这种情况。
+     */
+    fun currentActivity(): Activity? = resumedActivity?.get()
+
+    /**
      * 打开 [url] 并按 [readyCheckJs] 轮询，就绪后执行 [extractJs]。
      *
      * @return 就绪并取到的 JSON 文本；超时、页面报错或拿不到 Activity 时返回 null。

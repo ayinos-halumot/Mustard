@@ -189,4 +189,48 @@
     <string name="lg_not_logged_in">未登录</string>
     <string name="lg_logout">退出登录</string>
     <string name="lg_logout_done">已退出登录，可以换账号重新登录</string>
+
+    <!--
+        插件通用登录页（所有插件共用的默认登录页，配置见 plugin.json 的 login）
+        ★ 这一组的文案里**不得出现任何平台名**（「迅雷」「云析」等）：平台名只出现在顶部标题
+          （lg_generic_title 由调用方把插件名传进来）。
+    -->
+    <string name="lg_generic_title">%1$s登录</string>
+    <string name="lg_generic_account_label_for">%1$s账号</string>
+
+    <!-- tab -->
+    <string name="lg_generic_tab_account">账号登录</string>
+    <string name="lg_generic_tab_sms">短信登录</string>
+    <string name="lg_generic_tab_web">网页登录</string>
+    <string name="lg_generic_tab_cookie">手动填 Cookie</string>
+
+    <!-- 账号登录 -->
+    <string name="lg_generic_account_title">账号登录</string>
+    <string name="lg_generic_account_hint">输入账号与密码即可登录，登录态会保存在本机</string>
+    <string name="lg_generic_account_label">账号</string>
+    <string name="lg_generic_captcha">验证码</string>
+    <string name="lg_generic_captcha_refresh">换一张</string>
+
+    <!-- 短信登录 -->
+    <string name="lg_generic_sms_title">短信验证码登录</string>
+    <string name="lg_generic_sms_hint">输入手机号获取验证码，无需密码即可登录</string>
+    <string name="lg_generic_sms_sent_to">验证码已发送至 %1$s</string>
+    <string name="lg_generic_sms_note">验证码由服务端通过短信下发，未注册的号码按服务端自己的流程处理</string>
+    <string name="lg_generic_sms_failed">验证码发送失败，请稍后重试</string>
+
+    <!-- 网页登录 -->
+    <string name="lg_generic_web_title">网页登录</string>
+    <string name="lg_generic_web_hint">在下方网页里完成登录（扫码 / 验证码都在网页内完成），登录成功后会自动保存</string>
+
+    <!-- 手动填 Cookie -->
+    <string name="lg_generic_cookie_title">手动填 Cookie</string>
+    <string name="lg_generic_cookie_hint">在浏览器登录后，从开发者工具复制该站点的整条 Cookie 粘贴到这里</string>
+    <string name="lg_generic_cookie_invalid">Cookie 无效或已过期，请重新复制</string>
+
+    <!-- 提示与错误 -->
+    <string name="lg_generic_login_failed">登录失败，请检查账号密码</string>
+    <string name="lg_generic_login_unsupported">没有配置账号登录接口，请改用网页登录或手动填 Cookie</string>
+    <string name="lg_generic_network_error">网络请求失败，请检查网络后重试</string>
+    <string name="lg_generic_no_credential">登录接口返回成功，但没拿到可用的登录凭据</string>
+    <string name="lg_generic_help">前往设置</string>
 </resources>

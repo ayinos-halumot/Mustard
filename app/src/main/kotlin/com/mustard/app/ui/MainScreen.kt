@@ -518,6 +518,12 @@ fun MainScreen(
             showSpeedProvider = { settings.notificationShowSpeed }
         )
     }
+    // 插件下载能力（mustard.download）：把宿主这套下载器登记给插件桥。
+    // 插件只把 URL / 文件名 / 请求头交过来，排队、分片、落盘、通知都还是宿主这一套；
+    // 没登记时插件拿到的是明确的 E_NO_HOST，不会出现「假成功」。
+    remember(downloadManager) {
+        com.mustard.app.plugin.PluginDownloads.attach(downloadManager)
+    }
     // Android 9- 写公共 Download 需要 WRITE_EXTERNAL_STORAGE 运行时授权：
     // 下载完成保存前由 DownloadManager.storagePermissionProvider 触发动态申请，授权后自动继续保存
     var pendingStoragePermission by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }

@@ -31,8 +31,17 @@
     </debug-overrides>
 
     <!--
-        本项目目前没有需要放行明文的自有服务（远端公告默认关闭，见 AnnouncementApi.REMOTE_ENABLED），
-        所以这里不保留任何 <domain-config>。
+        UC 网盘登录链路里有 **http 明文中转**：网页登录页会跳 `su.uc.cn` 一类的 http 地址再 302 回 https，
+        Android 默认（base-config 关明文）会把这次跳转直接掐断，表现为「登录页白屏 / 点了登录没反应」。
+        所以只给 uc.cn 开一个最小例外（含子域），不放宽任何其它域 —— 见下面不要改 base-config 的说明。
+    -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">uc.cn</domain>
+    </domain-config>
+
+    <!--
+        除上面 uc.cn 这一条例外，本应用**没有**其它需要放行明文的服务（远端公告默认关闭，见
+        AnnouncementApi.REMOTE_ENABLED）。
 
         ★ 将来若给自己的公告服务用了 **HTTP 明文**域名，在这里单独加一条例外，例如
             <domain-config cleartextTrafficPermitted="true">

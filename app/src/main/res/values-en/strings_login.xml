@@ -189,4 +189,48 @@
     <string name="lg_not_logged_in">Not signed in</string>
     <string name="lg_logout">Sign out</string>
     <string name="lg_logout_done">Signed out. You can sign in with another account</string>
+
+    <!--
+        Plugin generic sign-in page (the shared default page for every plugin; configured by `login` in plugin.json).
+        No platform name may appear in this group — the platform name only shows in the top title
+        (lg_generic_title, filled with the plugin name by the caller).
+    -->
+    <string name="lg_generic_title">Sign in to %1$s</string>
+    <string name="lg_generic_account_label_for">%1$s account</string>
+
+    <!-- Tabs -->
+    <string name="lg_generic_tab_account">Account</string>
+    <string name="lg_generic_tab_sms">SMS</string>
+    <string name="lg_generic_tab_web">Web</string>
+    <string name="lg_generic_tab_cookie">Paste cookie</string>
+
+    <!-- Account sign-in -->
+    <string name="lg_generic_account_title">Account sign-in</string>
+    <string name="lg_generic_account_hint">Enter your account and password to sign in. The session is stored on this device</string>
+    <string name="lg_generic_account_label">Account</string>
+    <string name="lg_generic_captcha">Verification code</string>
+    <string name="lg_generic_captcha_refresh">Refresh</string>
+
+    <!-- SMS sign-in -->
+    <string name="lg_generic_sms_title">SMS code sign-in</string>
+    <string name="lg_generic_sms_hint">Enter your phone number and the code you receive — no password needed</string>
+    <string name="lg_generic_sms_sent_to">Code sent to %1$s</string>
+    <string name="lg_generic_sms_note">The code is sent by the service over SMS; unregistered numbers follow the service\'s own flow</string>
+    <string name="lg_generic_sms_failed">Could not send the code. Please try again later</string>
+
+    <!-- Web sign-in -->
+    <string name="lg_generic_web_title">Web sign-in</string>
+    <string name="lg_generic_web_hint">Sign in on the page below (QR code and captcha are handled there). It is saved automatically once you are signed in</string>
+
+    <!-- Manual cookie -->
+    <string name="lg_generic_cookie_title">Paste cookie</string>
+    <string name="lg_generic_cookie_hint">Sign in with a browser, open Developer Tools and paste the whole cookie of the site here</string>
+    <string name="lg_generic_cookie_invalid">Invalid or expired cookie. Please copy it again</string>
+
+    <!-- Messages and errors -->
+    <string name="lg_generic_login_failed">Sign-in failed. Please check your account and password</string>
+    <string name="lg_generic_login_unsupported">No account sign-in endpoint is configured. Use web sign-in or paste a cookie instead</string>
+    <string name="lg_generic_network_error">Network request failed. Please check your connection and try again</string>
+    <string name="lg_generic_no_credential">The sign-in endpoint reported success but returned no usable credential</string>
+    <string name="lg_generic_help">Open settings</string>
 </resources>

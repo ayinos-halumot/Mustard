@@ -22,6 +22,14 @@ data class PluginManifest(
     val type: String = TYPE_MEDIA,
     val description: String = "",
     val match: List<String> = emptyList(),
+    /**
+     * 权限清单，**未声明即拒绝**（见 [has]）。
+     *
+     * 写法：`request:<domain>` / `session` / `login` / `download` / `webview`（老能力），
+     * 以及插件能力层新增的 `kv` / `eval` / `web`（见 [PluginPermissions]）。
+     * ★ 解析**不做白名单过滤**：宿主不认识的自定义权限名也原样保留 —— 所以宿主加新能力名时
+     *   不需要改这里的解析，老插件（只声明老权限）也不受影响。
+     */
     val permissions: List<String> = emptyList(),
     val ua: String = "",
     val timeoutSec: Int = 40,
@@ -52,22 +60,128 @@ data class PluginManifest(
         runCatching { Regex(r).containsMatchIn(url) }.getOrDefault(false)
     }
 
+    /**
+     * `login` 配置：**登录入口与登录方式全部由插件清单声明**，宿主不写死任何平台。
+     *
+     * 两段并存（新配置只用第二段，老插件的 `plugin.json` 不需要改）：
+     * - **老段**（[url] / [domains] / [ua] / [script]）：只描述「打开哪个网页登录」，
+     *   由 [com.mustard.app.plugin.PluginLoginActivity] 的通用 WebView 使用；
+     * - **新段**（[api] / [body] / [successPath] …）：配置驱动的账号登录 —— 宿主按它渲染表单、
+     *   发请求、判定成功、抓 [cookieDomains] 的 Cookie 与 [extraFrom] 的额外凭证，
+     *   插件一行代码都不用写。入口页见 [com.mustard.app.ui.login.GenericLoginScreen]。
+     *
+     * 各 tab 的显隐规则（[com.mustard.app.ui.login.GenericLoginScreen] 依此渲染）：
+     * | tab | 出现条件 |
+     * |---|---|
+     * | 账号登录 | [mode] 不是 `web` / `cookie`，且 [api] 非空 |
+     * | 短信登录 | [mode] 是 `generic`，且 [smsApi] 非空 |
+     * | 网页登录 | [mode] 不是 `cookie`，且 [webEntry] 非空 |
+     * | 手动填 Cookie | 恒定显示（最后的兜底入口，不依赖任何配置） |
+     */
     data class LoginSpec(
+        // ---------------- 老段：网页登录 ----------------
         val url: String = "",
         val domains: List<String> = emptyList(),
-        val cookieDomains: List<String> = emptyList(),
         val ua: String = "",
         val fresh: Boolean = false,
-        val script: String = ""
-    )
+        val script: String = "",
+        // ---------------- 新段：配置驱动的账号登录 ----------------
+        /** 登录形态：`generic`（账号 / 短信 / 网页 / Cookie 四入口）| `web`（只网页+Cookie）| `cookie`（只手动填） */
+        val mode: String = PluginLoginMode.GENERIC,
+        /** 顶部标题；留空 = 「插件名 + 登录」 */
+        val title: String = "",
+        /** 账号输入框标题（如「手机号 / 邮箱」）；留空用通用文案 */
+        val accountLabel: String = "",
+        /** 账号登录接口 */
+        val api: String = "",
+        val method: String = "POST",
+        /** 请求体模板：值里的 `{account}` / `{password}` / `{captcha}` / `{smsCode}` 由宿主替换 */
+        val body: Map<String, String> = emptyMap(),
+        /** 额外请求头（可选） */
+        val headers: Map<String, String> = emptyMap(),
+        /** 请求体编码：`json`（默认）| `form` */
+        val contentType: String = PluginLoginBody.JSON,
+        /** 成功判定：从响应 JSON 取值用的路径，如 `code` / `data.status`。留空 = HTTP 2xx 即成功 */
+        val successPath: String = "",
+        /** 成功判定：期望值（`0` / `"OK"` / `true`）。null = 只要求 [successPath] 取得到值 */
+        val successEquals: String? = null,
+        /** 登录成功后要抓 Cookie 的域（含子域），如 `["pan.quark.cn"]` */
+        val cookieDomains: List<String> = emptyList(),
+        /** 额外凭证：`{"token": "data.token"}` = 从响应 JSON 按路径取值后写进账号 extra */
+        val extraFrom: Map<String, String> = emptyMap(),
+        /** 网页登录地址；留空回落到老段 [url] */
+        val webUrl: String = "",
+        /** 网页登录「登录完成」的页面地址正则（可选）：当前 URL 命中即认为登录完成 */
+        val webSuccessUrl: String = "",
+        /** 网页登录「登录完成」的必需 Cookie 名（可选）：全部出现才认为登录完成 */
+        val webRequiredCookies: List<String> = emptyList(),
+        /**
+         * 网页登录时从页面里取的额外凭证：`{"token": "localStorage.getItem('token')"}`。
+         *
+         * 值是**在网页里求值的 JS 表达式**，结果并入账号 `extra`（与 [extraFrom] 的产物同一个池子）。
+         * 给「登录态存在 localStorage、Cookie 里没有令牌」的平台用（如把网页登录换成插件登录时补 token）。
+         */
+        val webExtract: Map<String, String> = emptyMap(),
+        /** 账号设置页地址（非空时登录页底部显示「前往设置」入口） */
+        val helpUrl: String = "",
+        // ---------------- 短信登录 ----------------
+        val smsApi: String = "",
+        val smsMethod: String = "POST",
+        val smsBody: Map<String, String> = emptyMap(),
+        /** 短信接口的成功判定；留空沿用 [successPath] / [successEquals] */
+        val smsSuccessPath: String = "",
+        val smsSuccessEquals: String? = null,
+        // ---------------- 图形验证码（可选） ----------------
+        /** 验证码接口（GET）；非空时账号表单多一个验证码输入框 */
+        val captchaApi: String = "",
+        val captchaMethod: String = "GET",
+        /** 提交登录时验证码写进 body 的这个键 */
+        val captchaField: String = "captcha",
+        /** 从验证码响应 JSON 里取图片地址的路径（如 `data.img`）；留空则自动识别 URL / data URI */
+        val captchaImagePath: String = ""
+    ) {
+        /** 账号登录 tab 是否出现 */
+        val supportsAccount: Boolean
+            get() = mode != PluginLoginMode.WEB && mode != PluginLoginMode.COOKIE && api.isNotBlank()
+
+        /** 短信登录 tab 是否出现 */
+        val supportsSms: Boolean
+            get() = mode == PluginLoginMode.GENERIC && smsApi.isNotBlank()
+
+        /** 网页登录 tab 是否出现 */
+        val supportsWeb: Boolean
+            get() = mode != PluginLoginMode.COOKIE && webEntry.isNotBlank()
+
+        /** 是否配置了图形验证码 */
+        val supportsCaptcha: Boolean
+            get() = mode != PluginLoginMode.WEB && mode != PluginLoginMode.COOKIE && captchaApi.isNotBlank()
+
+        /** 网页登录地址：新段 [webUrl] 优先，回落到老段 [url] */
+        val webEntry: String
+            get() = webUrl.ifBlank { url }
+
+        /** 是否有任何「自动」登录入口（账号 / 短信 / 网页）；没有时只剩手动填 Cookie */
+        val hasAutoLogin: Boolean
+            get() = supportsAccount || supportsSms || supportsWeb
+    }
 
     data class SettingSpec(
         val key: String,
         val label: String,
-        val type: String = "switch",     // switch | select | input
+        val type: String = SettingType.SWITCH,   // switch | select | input | button
         val default: String = "",
+        val describe: String = "",
+        val secret: Boolean = false,
         val options: List<Pair<String, String>> = emptyList() // value to label
     )
+
+    /** 设置项类型：布尔开关 */
+    object SettingType {
+        const val SWITCH = "switch"
+        const val SELECT = "select"
+        const val INPUT = "input"
+        const val BUTTON = "button"
+    }
 
     companion object {
         const val TYPE_MEDIA = "media"
@@ -76,13 +190,44 @@ data class PluginManifest(
         fun parse(json: String): PluginManifest {
             val o = JSONObject(json)
             val login = o.optJSONObject("login")?.let { l ->
+                val success = l.optJSONObject("success")
+                val sms = l.optJSONObject("sms")
+                // 短信接口没单独写 success 时沿用账号接口的判定（多数平台同源同口径）
+                val smsSuccess = sms?.optJSONObject("success") ?: success
+                val captcha = l.optJSONObject("captcha")
+                val web = l.optJSONObject("web")
                 LoginSpec(
                     url = l.optString("url"),
                     domains = l.optJSONArray("domains").toStringList(),
-                    cookieDomains = l.optJSONArray("cookieDomains").toStringList(),
                     ua = l.optString("ua"),
                     fresh = l.optBoolean("fresh", false),
-                    script = l.optString("script")
+                    script = l.optString("script"),
+                    mode = l.optString("mode", PluginLoginMode.GENERIC).trim().lowercase(),
+                    title = l.optString("title"),
+                    accountLabel = l.optJSONObject("account")?.optString("label").orEmpty(),
+                    api = l.optString("api"),
+                    method = l.optString("method", "POST").trim().uppercase().ifBlank { "POST" },
+                    body = l.optJSONObject("body").toStringMap(),
+                    headers = l.optJSONObject("headers").toStringMap(),
+                    contentType = l.optString("contentType", PluginLoginBody.JSON).trim().lowercase(),
+                    successPath = success?.optString("path").orEmpty(),
+                    successEquals = success?.optScalarOrNull("equals"),
+                    cookieDomains = l.optJSONArray("cookieDomains").toStringList(),
+                    extraFrom = l.optJSONObject("extraFrom").toStringMap(),
+                    webUrl = web?.optString("url").orEmpty(),
+                    webSuccessUrl = web?.optString("successUrl").orEmpty(),
+                    webRequiredCookies = web?.optJSONArray("requiredCookies").toStringList(),
+                    webExtract = web?.optJSONObject("extract").toStringMap(),
+                    helpUrl = l.optString("helpUrl"),
+                    smsApi = sms?.optString("api").orEmpty(),
+                    smsMethod = sms?.optString("method", "POST").orEmpty().trim().uppercase().ifBlank { "POST" },
+                    smsBody = sms?.optJSONObject("body").toStringMap(),
+                    smsSuccessPath = smsSuccess?.optString("path").orEmpty(),
+                    smsSuccessEquals = smsSuccess?.optScalarOrNull("equals"),
+                    captchaApi = captcha?.optString("api").orEmpty(),
+                    captchaMethod = captcha?.optString("method", "GET").orEmpty().trim().uppercase().ifBlank { "GET" },
+                    captchaField = captcha?.optString("field", "captcha").orEmpty().ifBlank { "captcha" },
+                    captchaImagePath = captcha?.optString("imagePath").orEmpty()
                 )
             }
             val settings = ArrayList<SettingSpec>()
@@ -100,8 +245,10 @@ data class PluginManifest(
                         SettingSpec(
                             key = s.optString("key"),
                             label = s.optString("label", s.optString("key")),
-                            type = s.optString("type", "switch"),
-                            default = s.optString("default"),
+                            type = s.optString("type", SettingType.SWITCH),
+                            default = s.optScalar("default"),
+                            describe = s.optString("describe"),
+                            secret = s.optBoolean("secret", false),
                             options = options
                         )
                     )
@@ -129,5 +276,65 @@ data class PluginManifest(
             if (this == null) return emptyList()
             return (0 until length()).mapNotNull { optString(it).takeIf { s -> s.isNotBlank() } }
         }
+
+        /**
+         * 读一个标量并转成字符串。
+         *
+         * `settings[].default` 允许写 `true` / `1080` 这类非字符串字面量（见 plugin.json 示例），
+         * 而各家 org.json 实现对 `optString` 的行为不完全一致（有的只认 String），
+         * 所以先 `opt` 再自己 toString，保证布尔/数字都能落到字符串上。
+         */
+        private fun JSONObject.optScalar(name: String, fallback: String = ""): String {
+            val v = opt(name) ?: return fallback
+            if (v == JSONObject.NULL) return fallback
+            return v.toString()
+        }
+
+        /** 同 [optScalar]，但缺省时返回 null（`success.equals` 用：null = 只要取得到值就算成功） */
+        private fun JSONObject.optScalarOrNull(name: String): String? {
+            val v = opt(name) ?: return null
+            if (v == JSONObject.NULL) return null
+            return v.toString()
+        }
+
+        /**
+         * 把 `login.body` / `login.extraFrom` / `login.headers` 这类「键 → 字符串」对象读成 Map。
+         *
+         * 值允许写数字 / 布尔（如 `{"code": 0}`），统一 `toString()` 成字符串，
+         * 与 [optScalar] 保持同一口径。
+         */
+        private fun JSONObject?.toStringMap(): Map<String, String> {
+            if (this == null) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            val keys = keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = opt(k) ?: continue
+                if (v == JSONObject.NULL) continue
+                out[k] = v.toString()
+            }
+            return out
+        }
     }
+}
+
+/**
+ * `plugin.json` 的 `login.mode` 取值。
+ *
+ * - [GENERIC]：账号 / 短信 / 网页 / 手动填 Cookie 四个入口按配置出现（默认）
+ * - [WEB]：只「网页登录 + 手动填 Cookie」（平台没有可直连的账号接口时用）
+ * - [COOKIE]：只「手动填 Cookie」
+ *
+ * 手动填 Cookie 在任何 mode 下都保留 —— 它是所有平台最后的兜底入口。
+ */
+object PluginLoginMode {
+    const val GENERIC = "generic"
+    const val WEB = "web"
+    const val COOKIE = "cookie"
+}
+
+/** `plugin.json` 的 `login.contentType` 取值：请求体是 JSON 还是 `application/x-www-form-urlencoded` */
+object PluginLoginBody {
+    const val JSON = "json"
+    const val FORM = "form"
 }

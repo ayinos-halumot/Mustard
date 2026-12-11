@@ -102,12 +102,24 @@ object PluginStore {
 
         val target = File(base, manifest.id)
         val backup = File(base, manifest.id + ".bak")
+        // ★ 升级安装要保住插件自己的 KV（`kv.json` 不在包里、由宿主维护）：
+        //   直接把旧目录 rename 成 .bak 再删掉，会把用户设置/游标/登录辅助数据一起清空。
+        val carriedKv = if (target.exists()) {
+            File(target, PluginKv.FILE_NAME).takeIf { it.exists() }?.let { f ->
+                runCatching { f.readBytes() }.getOrNull()
+            }
+        } else {
+            null
+        }
         if (target.exists()) {
             backup.deleteRecursively()
             target.renameTo(backup)
         }
         require(staging.renameTo(target)) { "安装失败：无法写入插件目录" }
         backup.deleteRecursively()
+        if (carriedKv != null) {
+            runCatching { File(target, PluginKv.FILE_NAME).writeBytes(carriedKv) }
+        }
 
         cache[manifest.id] = manifest
         manifest
@@ -135,6 +147,55 @@ object PluginStore {
         val base = root ?: return false
         cache.remove(id)
         return File(base, id).deleteRecursively()
+    }
+
+    // ---------------- 已装插件的自定义顺序（拖拽排序） ----------------
+
+    /**
+     * 顺序单独存一个 SharedPreferences（`plugin_order`，键 `ids`，值是 JSON 数组字符串）。
+     *
+     * 之所以不按插件分散存：顺序是「列表」的属性，和单个插件的设置无关；
+     * 放一处也便于一次性读全、一次写回。格式示例：`["qq","bilibili","quark"]`。
+     */
+    private fun orderPrefs(context: Context) =
+        context.getSharedPreferences("plugin_order", Context.MODE_PRIVATE)
+
+    /** 读出持久化的 id 顺序；没排过则返回空列表（此时按名称排） */
+    fun order(context: Context): List<String> {
+        val raw = orderPrefs(context).getString("ids", null) ?: return emptyList()
+        val arr = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optString(i).takeIf { it.isNotBlank() }
+        }
+    }
+
+    /** 保存 id 顺序；只留仍然装着（且不重复）的 id，卸载过的自动掉队 */
+    fun saveOrder(context: Context, ids: List<String>) {
+        val alive = ids.distinct().filter { cache.containsKey(it) }
+        val arr = org.json.JSONArray()
+        alive.forEach { arr.put(it) }
+        orderPrefs(context).edit().putString("ids", arr.toString()).apply()
+    }
+
+    /**
+     * 已装插件，按用户的拖拽顺序返回。
+     *
+     * 排序规则：先按保存的顺序放已存在的 id，剩下没被排过的（新装的）按名称追加到末尾。
+     * 只给「已安装」列表用；[all] 仍按名称排，供 `findFor` 这类与顺序无关的地方使用。
+     */
+    fun allOrdered(context: Context): List<PluginManifest> {
+        val saved = order(context)
+        val out = ArrayList<PluginManifest>(cache.size)
+        val taken = HashSet<String>(cache.size)
+        saved.forEach { id ->
+            val m = cache[id] ?: return@forEach
+            if (taken.add(id)) out.add(m)
+        }
+        cache.values
+            .filter { it.id !in taken }
+            .sortedBy { it.name }
+            .forEach { out.add(it) }
+        return out
     }
 
     // ---------------- 插件设置（宿主代为存储） ----------------
