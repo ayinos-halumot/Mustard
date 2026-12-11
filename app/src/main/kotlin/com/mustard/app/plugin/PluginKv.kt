@@ -113,9 +113,24 @@ object PluginKv {
 
     private fun read(context: Context, pluginId: String): JSONObject {
         val f = fileOf(context, pluginId)
-        if (!f.exists() || f.length() == 0L) return JSONObject()
+        if (!f.exists() || f.length() == 0L) return recover(context, pluginId) ?: JSONObject()
         val text = runCatching { f.readText() }.getOrNull() ?: return JSONObject()
         return runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+    }
+
+    /**
+     * 主文件缺失时的自救：`write` 是「先写 .tmp，再 rename 到主文件」，进程恰好在两步之间被杀
+     * 会只剩 `.tmp`。这时用它的内容顶上，并顺手 rename 回主文件 —— 不能把用户数据当成「空的」
+     * 读出来再整体覆盖回去（那就是静默清空）。
+     */
+    private fun recover(context: Context, pluginId: String): JSONObject? {
+        val f = fileOf(context, pluginId)
+        val tmp = File(f.parentFile, TMP_NAME)
+        if (!tmp.isFile || tmp.length() == 0L) return null
+        val text = runCatching { tmp.readText() }.getOrNull() ?: return null
+        val store = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        runCatching { tmp.renameTo(f) }
+        return store
     }
 
     private fun write(context: Context, pluginId: String, text: String): Boolean {
@@ -124,7 +139,8 @@ object PluginKv {
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, TMP_NAME)
             tmp.writeText(text)
-            if (f.exists() && !f.delete()) return@runCatching false
+            // ★ 同一分区上 rename(2) 本身就是原子覆盖，直接换上去。
+            //   不能「先 delete 再 rename」：两步之间被杀会旧文件已删、新文件还没到位，kv.json 整个消失。
             tmp.renameTo(f)
         }.getOrDefault(false)
     }

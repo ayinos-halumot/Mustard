@@ -97,6 +97,8 @@ private fun PluginGenericLoginPage(
         pluginName = plugin.name,
         userAgent = spec.ua.takeIf { it.isNotBlank() && it != "desktop" } ?: plugin.ua,
         spec = spec,
+        // 网页登录地址不是插件自己声明的域时，整页不出现网页登录入口（详见引擎的 webEntryAllowed）
+        webEntryAllowed = PluginGenericLogin.webEntryAllowed(plugin),
         onBack = onFinish,
         onSaved = onFinish,
         onPasswordLogin = { account, password, captcha ->
@@ -111,7 +113,7 @@ private fun PluginGenericLoginPage(
         onSaveCookie = { cookie ->
             outcome(PluginGenericLogin.saveCookie(context, plugin, cookie))
         },
-        onWebProbe = { PluginGenericLogin.probeCookies(spec) },
+        onWebProbe = { PluginGenericLogin.probeCookies(plugin, spec) },
         onWebSave = { cookie, extra ->
             outcome(PluginGenericLogin.saveWeb(context, plugin, cookie, extra))
         },

@@ -82,8 +82,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mustard.app.plugin.PluginCallLog
+import com.mustard.app.plugin.PluginHostContract
 import com.mustard.app.plugin.PluginManifest
 import com.mustard.app.plugin.PluginRepo
+import com.mustard.app.plugin.PluginRuntime
 import com.mustard.app.plugin.PluginSource
 import com.mustard.app.plugin.PluginSources
 import com.mustard.app.plugin.PluginStore
@@ -91,11 +94,14 @@ import com.mustard.app.ui.theme.ComposeEmptyActivityTheme
 import com.mustard.app.ui.theme.LocaleController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.resume
 
 /**
  * 插件管理：三个页面
@@ -372,6 +378,7 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
             confirmButton = {
                 TextButton(onClick = {
                     PluginStore.uninstall(p.id)
+                    PluginCallLog.forget(p.id)
                     confirmUninstall = null
                     refreshInstalled()
                     scope.launch { toast("已卸载：${p.name}") }
@@ -675,8 +682,9 @@ private fun InstalledList(
 /**
  * 打开插件登录页（新登录 = 新增一个账号）。
  *
- * 走 [com.mustard.app.plugin.PluginLoginHostActivity]：夸克/迅雷/B站/小红书这四个**复用原版登录页**，
- * 其它插件由它转发给通用 WebView 兜底（见该类的分发规则）。
+ * 一律走 [com.mustard.app.plugin.PluginLoginHostActivity] → 通用登录页（配置驱动，见
+ * [com.mustard.app.ui.login.GenericLoginScreen]）：入口 / tab / 字段全部由 `plugin.json` 的 `login` 决定，
+ * 宿主不再按插件 id 分发到原版专用登录页。清单里没声明 `login` 的插件由它转发到通用 WebView 兜底页。
  */
 private fun startLogin(context: android.content.Context, p: PluginManifest) {
     runCatching {
@@ -946,8 +954,6 @@ private fun Modifier.pluginDrag(
 
 // ---------------- 插件设置面板 ----------------
 
-private const val TAG_SETTINGS = "MustardPluginSettings"
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PluginSettingsSheet(
@@ -955,6 +961,26 @@ private fun PluginSettingsSheet(
     onDismiss: () -> Unit,
     onToast: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // 正在跑的那个按钮项 key：同一时间只允许一个动作（避免连点开出多个 WebView）
+    var runningKey by remember(plugin.id) { mutableStateOf<String?>(null) }
+    // 调用记录住在宿主内存里（PluginCallLog），不是 Compose 状态：动作跑完 +1 逼列表重读
+    var logTick by remember(plugin.id) { mutableStateOf(0) }
+
+    fun runAction(spec: PluginManifest.SettingSpec) {
+        if (runningKey != null) return
+        runningKey = spec.key
+        scope.launch {
+            val payload = awaitSettingAction(context, plugin, spec.key)
+            runningKey = null
+            logTick++
+            onToast(settingActionText(spec.label, payload))
+        }
+    }
+
+    val recent = remember(plugin.id, logTick) { PluginCallLog.recent(plugin.id) }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -971,11 +997,105 @@ private fun PluginSettingsSheet(
                 modifier = Modifier.padding(bottom = 8.dp)
             )
             plugin.settings.forEach { spec ->
-                PluginSettingRow(plugin = plugin, spec = spec, onToast = onToast)
+                PluginSettingRow(
+                    plugin = plugin,
+                    spec = spec,
+                    running = runningKey == spec.key,
+                    busy = runningKey != null,
+                    onAction = { runAction(spec) }
+                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            // ---- 最近调用（只读，最多 PluginCallLog.CAPACITY 条）----
+            Row(
+                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "最近调用 · 最多 ${PluginCallLog.CAPACITY} 条",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Spacer(Modifier.weight(1f))
+                if (recent.isNotEmpty()) {
+                    TextButton(onClick = {
+                        PluginCallLog.clear(plugin.id)
+                        logTick++
+                    }) { Text("清空") }
+                }
+            }
+            if (recent.isEmpty()) {
+                Text(
+                    "还没有调用记录（解析 / 列表 / 直链 / 设置按钮跑过之后会出现在这里）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                recent.forEach { entry ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            entry.timeText(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.size(10.dp))
+                        Text(entry.actionText(), style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            entry.durationText(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.size(10.dp))
+                        Text(
+                            entry.resultText(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (entry.code.isBlank()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+/** 跑一次「设置按钮」动作（`?action=setting&key=…`）；`null` = 20 秒内插件没交出结果 */
+private suspend fun awaitSettingAction(
+    context: android.content.Context,
+    plugin: PluginManifest,
+    key: String
+): JSONObject? = suspendCancellableCoroutine { cont ->
+    // 必须在主线程调：PluginRuntime 要建 WebView
+    PluginRuntime.runSetting(context, plugin, key) { payload ->
+        if (cont.isActive) cont.resume(payload)
+    }
+}
+
+/**
+ * 设置动作的结果 → 一句给用户的话。
+ *
+ * 成功用插件自己的 `toast`（插件最清楚做了什么）；失败先问宿主认不认识这个错误码
+ * （`E_UNSUPPORTED_HOST` → 「该插件需要更新版本的应用」），再退回插件原话。
+ */
+private fun settingActionText(label: String, payload: JSONObject?): String {
+    if (payload == null) {
+        return "「$label」超时（${PluginRuntime.SETTING_ACTION_TIMEOUT_SEC} 秒内插件没有返回结果）"
+    }
+    val toast = payload.optString("toast").trim()
+    if (payload.optBoolean("ok", false)) return toast.ifBlank { "「$label」已完成" }
+    val error = payload.optJSONObject("error")
+    val code = error?.optString("code").orEmpty().ifBlank { payload.optString("code") }
+    val raw = error?.optString("message").orEmpty().ifBlank { payload.optString("message") }
+    val readable = PluginHostContract.readableError(code)
+    if (readable != null) return if (raw.isBlank()) readable else "$readable（$raw）"
+    return raw.ifBlank { "「$label」执行失败" + if (code.isBlank()) "" else "（$code）" }
 }
 
 /**
@@ -983,13 +1103,15 @@ private fun PluginSettingsSheet(
  * - switch：开关，立刻落盘
  * - select：单选（选项来自 plugin.json 的 options，点一下即存）
  * - input：输入框；secret=true 用密码样式（•••）
- * - button：只回调，不存值（动作由插件自己处理）
+ * - button：**真的跑插件**（宿主以 `?action=setting&key=<key>` 打开插件，插件 `finish({ok, toast})`）
  */
 @Composable
 private fun PluginSettingRow(
     plugin: PluginManifest,
     spec: PluginManifest.SettingSpec,
-    onToast: (String) -> Unit
+    running: Boolean,
+    busy: Boolean,
+    onAction: () -> Unit
 ) {
     val context = LocalContext.current
     // 当前值：SharedPreferences 里存过的优先，没存过就用清单里声明的 default
@@ -1053,11 +1175,15 @@ private fun PluginSettingRow(
         }
 
         PluginManifest.SettingType.BUTTON -> Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-            OutlinedButton(onClick = {
-                // 按钮项只回调：宿主不存值，具体动作由插件在下次运行时自己处理
-                android.util.Log.i(TAG_SETTINGS, "button setting: ${plugin.id}/${spec.key}")
-                onToast("「${spec.label}」由插件处理")
-            }) { Text(spec.label) }
+            OutlinedButton(onClick = onAction, enabled = !busy) {
+                if (running) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(8.dp))
+                    Text("执行中…")
+                } else {
+                    Text(spec.label)
+                }
+            }
             SettingDescribe(spec.describe)
         }
 

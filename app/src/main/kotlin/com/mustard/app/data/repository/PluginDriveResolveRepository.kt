@@ -24,6 +24,7 @@ import com.mustard.app.data.network.ShareLinkParser
 import com.mustard.app.data.network.model.DownloadLink
 import com.mustard.app.data.network.model.ShareFile
 import com.mustard.app.data.network.model.ShareSession
+import com.mustard.app.plugin.PluginHostContract
 import com.mustard.app.plugin.PluginManifest
 import com.mustard.app.plugin.PluginRuntime
 import com.mustard.app.plugin.PluginStore
@@ -355,6 +356,10 @@ class PluginDriveResolveRepository(private val appContext: Context) : ShareResol
                 AppStrings.get(R.string.rs_login_first, plugin.name).ifBlank { readable }
             "BAD_ARGS" ->
                 AppStrings.get(R.string.er_share_link_unrecognized).ifBlank { readable }
+            // 宿主缺能力（新插件 + 老宿主）：让用户看到「去更新应用」，而不是一个裸错误码
+            "E_UNSUPPORTED_HOST", "UNSUPPORTED_HOST" ->
+                PluginHostContract.readableError("E_UNSUPPORTED_HOST")
+                    ?: "该插件需要更新版本的应用"
             else -> if (raw.isBlank()) readable else "$readable：$raw"
         }
     }

@@ -20,12 +20,27 @@ object PluginStore {
     @Volatile
     private var root: File? = null
 
+    /**
+     * 应用上下文：只为**版本闸门**取宿主 versionName 用（[hostVersion]）。
+     *
+     * 之所以存在这里而不是给 `install()` 加 Context 参数：`install(bytes)` 的调用点有四处
+     * （文件选择器 / 来源库 / assets 内置包 / 测试），改签名会全部牵连；而 versionName 是常量，
+     * 进程内取一次就够。
+     */
+    @Volatile
+    private var appContext: android.content.Context? = null
+
     private val cache = LinkedHashMap<String, PluginManifest>()
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         root = File(context.filesDir, "plugins").apply { mkdirs() }
         reload()
     }
+
+    /** 宿主版本号（`versionName`）；[init] 之前调用返回空串（此时不做版本闸门，见 [install]） */
+    fun hostVersion(): String =
+        appContext?.let { PluginHostContract.appVersion(it) }.orEmpty()
 
     fun reload() {
         cache.clear()
@@ -100,6 +115,16 @@ object PluginStore {
         val manifest = PluginManifest.parse(mf.readText())
         require(manifest.id.isNotBlank()) { "plugin.json 缺少 id" }
 
+        // ★ 版本闸门：`plugin.json` 的 minApp 不满足就直接拒绝安装（`minApp` 不填 = 不限制）。
+        //   装到一半再发现插件跑不起来，比装不上更难解释 —— 所以这一步在最前面（还没动旧目录）。
+        //   [appContext] 为空（init 之前）时不做判定，避免把「拿不到版本号」误判成「版本太低」。
+        val hostVer = hostVersion()
+        if (hostVer.isNotBlank()) {
+            require(PluginHostContract.satisfies(manifest.minApp, hostVer)) {
+                PluginHostContract.installRefusal(manifest.minApp, hostVer, manifest.name)
+            }
+        }
+
         val target = File(base, manifest.id)
         val backup = File(base, manifest.id + ".bak")
         // ★ 升级安装要保住插件自己的 KV（`kv.json` 不在包里、由宿主维护）：
@@ -111,11 +136,18 @@ object PluginStore {
         } else {
             null
         }
-        if (target.exists()) {
+        val hadTarget = target.exists()
+        if (hadTarget) {
             backup.deleteRecursively()
             target.renameTo(backup)
         }
-        require(staging.renameTo(target)) { "安装失败：无法写入插件目录" }
+        if (!staging.renameTo(target)) {
+            // ★ 换目录失败必须把备份改名回来：否则旧版本停在 `<id>.bak`，而 reload() 跳过 .bak，
+            //   插件在列表里直接「消失」（用户看到的是装更新把插件装没了）。
+            // 只回滚本次真的备份过的那份，不碰历史遗留的 .bak。
+            if (hadTarget && backup.exists()) backup.renameTo(target)
+            error("安装失败：无法写入插件目录")
+        }
         backup.deleteRecursively()
         if (carriedKv != null) {
             runCatching { File(target, PluginKv.FILE_NAME).writeBytes(carriedKv) }

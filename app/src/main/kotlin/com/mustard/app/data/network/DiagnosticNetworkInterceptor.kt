@@ -88,8 +88,35 @@ class DiagnosticNetworkInterceptor : Interceptor {
             val tee = TeeRequestBody(body)
             // 立刻走一遍 writeTo 把内容抓进内存（同一次请求里 OkHttp 还会再调一次，用的是缓存副本）
             tee.writeTo(Buffer())
-            tee.captured()
+            redactSensitive(tee.captured())
         }.getOrNull()
+    }
+
+    /**
+     * 请求体脱敏：登录/刷新令牌这类请求的 body 里有明文密码与令牌，
+     * 诊断日志只该看到结构，不该看到值。命中以下键名时把值替换成 ***：
+     * password / passwd / pwd / token / access_token / refresh_token /
+     * cookie / authorization / secret / captcha
+     */
+    private fun redactSensitive(raw: String?): String? {
+        if (raw.isNullOrEmpty()) return raw
+        val keys = listOf(
+            "password", "passwd", "pwd", "access_token", "refresh_token",
+            "token", "cookie", "authorization", "secret", "captcha"
+        )
+        var out = raw
+        for (k in keys) {
+            // JSON: "k":"v"  与  表单: k=v
+            out = out.replace(
+                Regex("(?i)(\\"" + k + "\\"\\s*:\\s*\\")([^\\"]*)(\\")"),
+                "$1***$3"
+            )
+            out = out.replace(
+                Regex("(?i)((?:^|[&?\\s])" + k + "=)([^&\\s]*)"),
+                "$1***"
+            )
+        }
+        return out
     }
 
     /**

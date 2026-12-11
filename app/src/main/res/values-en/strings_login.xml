@@ -232,5 +232,6 @@
     <string name="lg_generic_login_unsupported">No account sign-in endpoint is configured. Use web sign-in or paste a cookie instead</string>
     <string name="lg_generic_network_error">Network request failed. Please check your connection and try again</string>
     <string name="lg_generic_no_credential">The sign-in endpoint reported success but returned no usable credential</string>
+    <string name="lg_generic_domain_denied">The plugin has not declared access to this domain, so the request was blocked</string>
     <string name="lg_generic_help">Open settings</string>
 </resources>

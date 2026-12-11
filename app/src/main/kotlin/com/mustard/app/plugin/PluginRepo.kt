@@ -27,7 +27,8 @@ object PluginRepo {
         val name: String,
         val version: Int,
         val type: String,
-        val minApp: String,
+        /** 索引里声明的最低宿主版本；**不填 = 不限制**（`>=` 判定见 [PluginHostContract.satisfies]） */
+        val minApp: String = "",
         val sha256: String,
         val url: String,
         val desc: String = "",
@@ -87,7 +88,7 @@ object PluginRepo {
                 name = o.optString("name", o.optString("id")),
                 version = o.optInt("version", 1),
                 type = o.optString("type", PluginManifest.TYPE_MEDIA),
-                minApp = o.optString("minApp", "2.0.0"),
+                minApp = o.optString("minApp", "").trim(),
                 sha256 = o.optString("sha256"),
                 url = o.optString("url"),
                 desc = o.optString("desc"),
@@ -102,6 +103,14 @@ object PluginRepo {
      */
     fun install(entry: Entry): Result<PluginManifest> = runCatching {
         lastWarning = ""
+        // ★ 版本闸门（索引侧）：index.json 里声明的 minApp 先挡一道，别白下载一个装不上的包。
+        //   包里 plugin.json 的 minApp 由 PluginStore.install 再挡一次（两处都要，索引可能过期）。
+        val hostVer = PluginStore.hostVersion()
+        if (hostVer.isNotBlank()) {
+            require(PluginHostContract.satisfies(entry.minApp, hostVer)) {
+                PluginHostContract.installRefusal(entry.minApp, hostVer, entry.name)
+            }
+        }
         val candidates = listOfNotNull(entry.url, mirrorOf(entry.url)).distinct()
         require(candidates.isNotEmpty()) { "没有可用的下载地址" }
 

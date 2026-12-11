@@ -140,6 +140,8 @@ private enum class LoginTab { ACCOUNT, SMS, WEB, COOKIE }
  * @param onWebProbe  抓当前网页登录态的 Cookie（宿主实现，主线程调用）
  * @param onWebSave   落库网页登录的凭证：Cookie + 页面 JS 取到的额外令牌
  * @param onCaptchaRefresh 取一张图形验证码（返回图片地址 / data URI / 文本验证码）
+ * @param webEntryAllowed 网页登录地址的主机是否在插件的 `request:` 白名单里；false 时不显示网页登录 tab
+ *   （防止插件把 `login.web.url` 指向任意站点、再用 `web.extract` 把页面内容当凭证取走）
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,6 +149,7 @@ fun GenericLoginScreen(
     pluginName: String,
     userAgent: String,
     spec: PluginManifest.LoginSpec,
+    webEntryAllowed: Boolean = true,
     onBack: () -> Unit,
     onSaved: () -> Unit,
     onPasswordLogin: suspend (account: String, password: String, captcha: String) -> String?,
@@ -162,18 +165,27 @@ fun GenericLoginScreen(
     val snackbarHostState = rememberGlobalSnackbarHostState()
 
     // 本页出现的 tab（顺序固定：账号 → 短信 → 网页 → Cookie）
-    val tabs = remember(spec) {
+    val tabs = remember(spec, webEntryAllowed) {
         buildList {
             if (spec.supportsAccount) add(LoginTab.ACCOUNT)
             if (spec.supportsSms) add(LoginTab.SMS)
-            if (spec.supportsWeb) add(LoginTab.WEB)
+            // 网页登录还要通过域名白名单：地址不是插件自己声明的域时，整页不出现这个入口
+            if (spec.supportsWeb && webEntryAllowed) add(LoginTab.WEB)
             add(LoginTab.COOKIE)
         }
     }
     var tab by rememberSaveable { mutableStateOf(tabs.first()) }
+    // ★ 从 saved state 恢复出来的 tab 可能已不在 tabs 里（例如插件更新后网页入口被域名白名单挡掉）：
+    //   按第一个可用 tab 渲染，否则会绕过白名单把 `login.web.url` 直接打开。
+    val activeTab = if (tab in tabs) tab else tabs.first()
+    LaunchedEffect(activeTab, tabs) {
+        if (tab != activeTab) tab = activeTab
+    }
 
     var account by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    // ★ 密码**不**进 saved instance state：rememberSaveable 会把明文写进 Activity 的 Bundle
+    //   （onSaveInstanceState → 系统进程回收后还能恢复，也可能随错误报告带出去）。账号名不敏感，保留 saveable。
+    var password by remember { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var captchaCode by rememberSaveable { mutableStateOf("") }
     var captchaImage by remember { mutableStateOf<String?>(null) }
@@ -186,7 +198,8 @@ fun GenericLoginScreen(
     var cooldownUntil by remember { mutableLongStateOf(0L) }
     var cooldown by remember { mutableIntStateOf(0) }
 
-    var cookieInput by rememberSaveable { mutableStateOf("") }
+    // 同上：Cookie 明文同样不进 Bundle，只用内存态
+    var cookieInput by remember { mutableStateOf("") }
     // 登录/保存统一在途标记：在途时禁用所有提交按钮，避免重复发请求、重复写库
     var busy by remember { mutableStateOf(false) }
     var webSaving by remember { mutableStateOf(false) }
@@ -217,7 +230,10 @@ fun GenericLoginScreen(
         if (busy) return
         busy = true
         scope.launch {
-            val message = runCatching { action() }.getOrNull()
+            // ★ 约定是「null = 成功、非空 = 错误文案」，所以异常**不能**折成 null：
+            //   落库/网络抛异常时会被当成登录成功，弹「登录成功」并关页。统一折成网络错误文案。
+            val message = runCatching { action() }
+                .fold(onSuccess = { it }, onFailure = { AppStrings.get(R.string.lg_generic_network_error) })
             busy = false
             if (message == null) {
                 SnackbarController.show(AppStrings.get(R.string.lg_login_success))
@@ -282,7 +298,9 @@ fun GenericLoginScreen(
             // 同一份凭证刚试过就不重复落库（登录中间态会多次写入）
             if (cookie == webLastTried) continue
             webLastTried = cookie
-            val message = runCatching { captureWeb() }.getOrNull()
+            // 异常按「失败」处理（null 专指成功，见 submit 同名注释）
+            val message = runCatching { captureWeb() }
+                .fold(onSuccess = { it }, onFailure = { AppStrings.get(R.string.lg_generic_network_error) })
             if (message == null) {
                 webAutoSaved = true
                 SnackbarController.show(AppStrings.get(R.string.lg_login_success))
@@ -322,14 +340,19 @@ fun GenericLoginScreen(
                     }
                 },
                 actions = {
-                    if (tab == LoginTab.WEB) {
+                    if (activeTab == LoginTab.WEB) {
                         TextButton(
                             enabled = !webSaving,
                             onClick = {
                                 if (webSaving) return@TextButton
                                 webSaving = true
                                 scope.launch {
-                                    val message = runCatching { captureWeb() }.getOrNull()
+                                    // 异常按「失败」处理（null 专指成功，见 submit 同名注释）
+                                    val message = runCatching { captureWeb() }
+                                        .fold(
+                                            onSuccess = { it },
+                                            onFailure = { AppStrings.get(R.string.lg_generic_network_error) }
+                                        )
                                     webSaving = false
                                     if (message == null) {
                                         webAutoSaved = true
@@ -377,7 +400,7 @@ fun GenericLoginScreen(
 
             // 内容区占满剩余高度（网页登录要整块给 WebView，其余 tab 内部各自滚动）
             Box(Modifier.weight(1f)) {
-                when (tab) {
+                when (activeTab) {
                     LoginTab.ACCOUNT -> Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -528,7 +551,14 @@ fun GenericLoginScreen(
                                 if (!smsSending) {
                                     smsSending = true
                                     scope.launch {
-                                        val message = runCatching { onSmsSend(phone.trim()) }.getOrNull()
+                                        // 异常按「失败」处理（null 专指成功，见 submit 同名注释）
+                                        val message = runCatching { onSmsSend(phone.trim()) }
+                                            .fold(
+                                                onSuccess = { it },
+                                                onFailure = {
+                                                    AppStrings.get(R.string.lg_generic_network_error)
+                                                }
+                                            )
                                         smsSending = false
                                         if (message == null) {
                                             smsSent = true
@@ -607,7 +637,7 @@ fun GenericLoginScreen(
             }
 
             // 只有配置了 helpUrl 才出现「前往设置」——没配的平台不显示，避免点了没反应的空入口
-            if (spec.helpUrl.isNotBlank() && tab != LoginTab.WEB) {
+            if (spec.helpUrl.isNotBlank() && activeTab != LoginTab.WEB) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 TextButton(
                     onClick = {

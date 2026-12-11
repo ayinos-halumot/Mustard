@@ -503,7 +503,10 @@ fun MainScreen(
     // 并支持隐藏菜单「忽略 SSL 证书」开关，抓包调试时即时生效，无需重启）
     val downloadManager = remember {
         DownloadManager(
-            context = context,
+            // ★ 用 applicationContext：DownloadManager 是应用级对象（还会被 PluginDownloads 静态持有），
+            //   传 Activity 会让整个 Activity 被静态链拉住（旋转/返回后泄漏）。
+            //   它内部只用 cacheDir / PowerManager / SharedPreferences，不需要 Activity 上下文。
+            context = context.applicationContext,
             dao = db.downloadTaskDao(),
             downloader = ChunkDownloader({ HttpClients.downloadClient() }),
             threadProvider = { platform -> settings.downloadThreadsFor(platform) },

@@ -76,8 +76,14 @@ object PluginRuntime {
         callback: Callback
     ) {
         val finished = AtomicBoolean(false)
+        // 调用记录（PluginCallLog）：唯一记录点，四类动作都在这里落账。
+        val startedAt = System.currentTimeMillis()
+        val action = actionOf(query)
         val bridge = PluginBridge(host.applicationContext, plugin) { payload ->
             if (finished.compareAndSet(false, true)) {
+                PluginCallLog.record(
+                    plugin.id, action, System.currentTimeMillis() - startedAt, PluginCallLog.errorCodeOf(payload)
+                )
                 main.post { callback.onResult(payload) }
             }
         }
@@ -120,6 +126,9 @@ object PluginRuntime {
                 bridge.notifyCancel("timeout")
                 main.postDelayed({
                     if (finished.compareAndSet(false, true)) {
+                        PluginCallLog.record(
+                            plugin.id, action, System.currentTimeMillis() - startedAt, "E_TIMEOUT"
+                        )
                         callback.onResult(null)
                         bridge.destroy()
                     }
@@ -128,6 +137,40 @@ object PluginRuntime {
         }
         arm(timeoutSec * 1000L)
     }
+
+    /** `settings[].type="button"` 的超时：用户点一下之后最多等这么久（见 [runSetting]） */
+    const val SETTING_ACTION_TIMEOUT_SEC = 20
+
+    /**
+     * 跑一次「设置按钮」动作：宿主用 `?action=setting&key=<key>` 打开插件，
+     * 插件 `finish({ok, toast})`，宿主把 `toast` 当 Snackbar 显示。
+     *
+     * 超时 [SETTING_ACTION_TIMEOUT_SEC] 秒；回调 `null` = 插件没给出结果（超时/崩了），
+     * 这次调用同样会进 [PluginCallLog]（action = `setting`）。
+     */
+    fun runSetting(
+        host: Context,
+        plugin: PluginManifest,
+        key: String,
+        callback: Callback
+    ) {
+        run(
+            host = host,
+            plugin = plugin,
+            query = linkedMapOf("action" to PluginCallLog.ACTION_SETTING, "key" to key),
+            timeoutSec = SETTING_ACTION_TIMEOUT_SEC,
+            callback = callback
+        )
+    }
+
+    /** 这次调用属于哪一类（记录用）：`?action=list|direct|setting`，没有 action 就是媒体解析 `url` */
+    private fun actionOf(query: Map<String, String>): String =
+        when (query["action"]?.trim()?.lowercase()) {
+            PluginCallLog.ACTION_LIST -> PluginCallLog.ACTION_LIST
+            PluginCallLog.ACTION_DIRECT -> PluginCallLog.ACTION_DIRECT
+            PluginCallLog.ACTION_SETTING -> PluginCallLog.ACTION_SETTING
+            else -> PluginCallLog.ACTION_URL
+        }
 
 
     /**
@@ -148,10 +191,17 @@ object PluginRuntime {
     try { return JSON.parse(N[name](JSON.stringify(arg || {})) || '{}'); }
     catch (e) { return { __error: 'E_BRIDGE', message: String(e) }; }
   }
-  window.mustard = {
+  /* session 仍是那个「直接返回对象」的老函数，只是额外挂了 .save（会话回写，需要 session 权限） */
+  var sessionFn = function () { try { return JSON.parse(N.session() || '{}'); } catch (e) { return {}; } };
+  sessionFn.save = function (o) { return Promise.resolve(call('sessionSave', o)); };
+
+  var api = {
+    /* ---- 能力自证：{ok, app, spec, apis}（不需要任何权限） ---- */
+    caps: function () { return call('caps', {}); },
+
     request: function (o) { return Promise.resolve(call('request', o)); },
     device: function (o) { return Promise.resolve(call('device', o)); },
-    session: function () { try { return JSON.parse(N.session() || '{}'); } catch (e) { return {}; } },
+    session: sessionFn,
     setting: function (k) { try { return N.setting(k); } catch (e) { return ''; } },
     log: function (m) { try { N.log(String(m)); } catch (e) {} },
     finish: function (p) { try { N.finish(JSON.stringify(p || {})); } catch (e) {} },
@@ -181,9 +231,24 @@ object PluginRuntime {
     /* ---- 下载（交给宿主下载器） ---- */
     download: function (o) { return Promise.resolve(call('download', o)); },
 
+    /* ---- 读 Cookie jar（需要 session 权限） ---- */
+    cookies: function (o) { return Promise.resolve(call('cookies', o)); },
+
     /* ---- 批量请求（并发上限 4，单条失败不影响其它） ---- */
     batch: function (list) { return Promise.resolve(call('batch', { requests: list })); }
   };
+
+  /* ★ 未知 API：新插件撞上老宿主时，插件调的名字在这里根本不存在。以前是 JS 抛 TypeError
+     （或者被 call() 包成 E_BRIDGE），调用方分不清「宿主不支持」与「请求失败」。
+     现在统一回 {ok:false, error:{code:'E_UNSUPPORTED_HOST'}}，宿主侧再翻成
+     「该插件需要更新版本的应用」（PluginHostContract.readableError）。 */
+  window.mustard = (typeof Proxy === 'function') ? new Proxy(api, {
+    get: function (t, p) {
+      if (typeof p !== 'string' || p in t) return t[p];
+      var missing = call('unsupported', { api: p });
+      return function () { return Promise.resolve(missing); };
+    }
+  }) : api;
 })();
 </script>
 """
@@ -257,6 +322,12 @@ object PluginRuntime {
                 val host = runCatching { URL(url).host }.getOrNull().orEmpty()
                 require(plugin.allowsHost(host)) { "域名不在白名单：$host" }
                 doRequest(url, args)
+            } catch (e: PrivateHostException) {
+                // 私网拦截：老形状仍是 `{__error, message}`（老插件只判 __error 有没有），
+                // 只是 code 换成 E_PRIVATE，新插件能区分出来。
+                JSONObject().put("__error", "E_PRIVATE").put("message", e.message ?: "目标地址不允许").toString()
+            } catch (e: SecurityException) {
+                JSONObject().put("__error", "E_PERM").put("message", e.message ?: "缺少权限").toString()
             } catch (e: Throwable) {
                 JSONObject().put("__error", "E_FAIL").put("message", e.message ?: "请求失败").toString()
             }
@@ -264,6 +335,10 @@ object PluginRuntime {
 
         @JavascriptInterface
         fun device(argsJson: String): String {
+            // ★ 审计补的洞：device() 以前不校验权限，不声明也能读 Android ID / 设备指纹。
+            //   device 是新权限名，而现有 22 个插件一个都没写它（它们写的是 session），
+            //   所以把 device 当 session 的**子权限**：声明了 session 就允许，两者都没有才拒绝。
+            if (!hasDevicePerm()) return fail("E_PERM", "插件未声明权限 device（或 session）").toString()
             val args = runCatching { JSONObject(argsJson) }.getOrDefault(JSONObject())
             val fields = args.optJSONArray("fields")?.let { arr ->
                 (0 until arr.length()).map { arr.optString(it) }
@@ -296,6 +371,11 @@ object PluginRuntime {
 
         @JavascriptInterface
         fun session(): String {
+            // ★ 审计补的洞：session() 以前不校验权限，不声明也能读 Cookie。
+            //   失败形状按能力层约定 `{ok:false, error:{code:'E_PERM'}}`；成功形状**保持原样**（老插件按字段读）。
+            if (!plugin.has(PluginPermissions.SESSION)) {
+                return fail("E_PERM", "插件未声明权限 session").toString()
+            }
             val acc = PluginAccounts.active(context, plugin.id)
             val out = org.json.JSONObject()
                 .put("cookie", acc?.cookie.orEmpty())
@@ -317,6 +397,54 @@ object PluginRuntime {
         fun setting(key: String): String =
             PluginStore.setting(context, plugin.id, key)
                 ?: plugin.settings.firstOrNull { it.key == key }?.default.orEmpty()
+
+        /**
+         * 能力自证（无需权限）：`mustard.caps()` → `{ok:true, app:"2.0.0-dev1", spec:1, apis:[…]}`。
+         *
+         * 插件可以先用它判断「宿主会不会这项能力」，而不是调一下再拿 E_BRIDGE 猜。
+         * 能力表由 [PluginHostContract.APIS] 单一维护。
+         */
+        @JavascriptInterface
+        fun caps(): String = PluginHostContract.caps(context).toString()
+
+        /**
+         * 未知 API 兜底：FACADE 的 Proxy 在插件访问不存在的名字时会调这里（见 FACADE 的注释）。
+         *
+         * 回 `E_UNSUPPORTED_HOST`，宿主侧再翻成「该插件需要更新版本的应用」。
+         */
+        @JavascriptInterface
+        fun unsupported(argsJson: String): String {
+            val api = jsonOf(argsJson).optString("api")
+            android.util.Log.w("MustardPlugin/${plugin.id}", "unsupported api: $api")
+            return fail("E_UNSUPPORTED_HOST", "宿主不支持 API：${api.ifBlank { "（未指名）" }}").toString()
+        }
+
+        /**
+         * 会话回写：`mustard.session.save({cookie?, extra?, merge?})` → `{ok:true, accountId, cookieBytes}`。
+         *
+         * 写入**当前插件账号**（复用 [PluginAccounts.upsert]，多账号模型不变）：
+         * - `merge` 缺省 `true`：与现有 Cookie 做「同名新值覆盖」的合并；`false` = 整体替换；
+         * - `cookie` 与 `extra` 至少给一个，否则 `E_ARGS`；
+         * - 权限：`session`（与读会话同一个权限，语义是「这个插件被允许碰自己的登录态」）。
+         */
+        @JavascriptInterface
+        fun sessionSave(argsJson: String): String = respond(PluginPermissions.SESSION) {
+            val args = jsonOf(argsJson)
+            val cookie = args.optString("cookie")
+            val extraRaw = args.opt("extra")
+            val extra = when {
+                extraRaw == null || extraRaw == JSONObject.NULL -> ""
+                extraRaw is String -> extraRaw
+                else -> extraRaw.toString()
+            }
+            if (cookie.isBlank() && extra.isBlank()) {
+                return@respond fail("E_ARGS", "cookie 与 extra 至少要给一个")
+            }
+            val merge = args.optBoolean("merge", true)
+            val accountId = persistSession(cookie, extra, merge)
+            JSONObject().put("ok", true).put("accountId", accountId)
+                .put("cookieBytes", PluginAccounts.active(context, plugin.id)?.cookie?.length ?: 0)
+        }
 
         @JavascriptInterface
         fun log(message: String) {
@@ -372,10 +500,19 @@ object PluginRuntime {
         }
 
         /**
-         * 隐藏 WebView 跑脚本：`{url, script, waitMs}` → `{ok:true, value:"<脚本返回值>"}`。
+         * 隐藏 WebView 跑脚本（v2）：
+         * `{url, ua?, waitFor?, hook?, script, timeoutSec?, waitMs?, cookieDomains?}`
+         * → `{ok:true, value, cookies:{domain:cookie}, cookie, hooked:[{url, body}], url}`。
          *
-         * 限制：整次调用硬超时 30s（[PluginWebHost.EVAL_TIMEOUT_MS]），`waitMs` 上限 20s；
-         * url 的主机必须在 `request:` 白名单里；脚本抛异常回 `E_EVAL`，页面打不开回 `E_PAGE_ERROR`。
+         * - `waitFor: {selector?, js?, ms?}`：任一满足即继续；都缺省 = `onPageFinished` 即执行
+         *   （此时 `ms` 等同 v1 的固定等待，`waitMs` 也仍然认）。
+         * - `hook: {urlPattern, timeoutMs?}`：在文档开始前包住 fetch/XHR，命中 URL 正则的响应体回传，
+         *   最多 20 条、单条截断 200KB。
+         * - 硬超时 `timeoutSec`（缺省 45、上限 90）；`waitFor` / `waitMs` 内部再压到 20s。
+         *   实际生效值还会被插件自身运行预算压住（清单 `timeoutSec` - 2s），
+         *   免得宿主先按「插件超时」收摊、插件却还在等 WebView。
+         * - url 与 `cookieDomains` 的主机都必须在 `request:` 白名单里；脚本抛异常回 `E_EVAL`，
+         *   页面打不开回 `E_PAGE_ERROR`，条件/脚本/整段超时回 `E_EVAL_TIMEOUT`。
          */
         @JavascriptInterface
         fun webviewEval(argsJson: String): String = respond(PluginPermissions.EVAL) {
@@ -386,7 +523,43 @@ object PluginRuntime {
             if (!plugin.allowsHost(host)) return@respond fail("E_DOMAIN", "域名不在白名单：$host")
             val script = args.optString("script")
             if (script.isBlank()) return@respond fail("E_ARGS", "缺少 script")
-            PluginWebHost.eval(context, url, script, args.optLong("waitMs", 0L))
+
+            // 要回传 Cookie 的域：缺省是本页主机；插件点名的域同样要过白名单
+            val cookieDomains = ArrayList<String>()
+            cookieDomains.add(host)
+            args.optJSONArray("cookieDomains")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val h = hostOfUrl(arr.optString(i))
+                    if (h.isNotBlank() && h !in cookieDomains) cookieDomains.add(h)
+                }
+            }
+            for (d in cookieDomains) {
+                if (!plugin.allowsHost(d)) return@respond fail("E_DOMAIN", "cookieDomains 里的 $d 不在白名单")
+            }
+
+            val waitFor = args.optJSONObject("waitFor")
+            val hook = args.optJSONObject("hook")
+            // ★ 超时不能超过插件自己的运行预算：插件清单 `timeoutSec`（缺省 40s）到点宿主会直接收摊并
+            //   判「超时」，WebView 里再等下去也拿不到结果。所以这里压到「插件预算 - 2s」，
+            //   让插件先拿到一个明确的 E_EVAL_TIMEOUT，而不是被宿主静默掐掉。
+            val pluginBudget = (plugin.timeoutSec - 2).coerceAtLeast(5).toLong()
+            val cap = minOf(PluginWebHost.MAX_TIMEOUT_SEC, pluginBudget)
+            PluginWebHost.eval(
+                context,
+                PluginWebHost.Spec(
+                    url = url,
+                    script = script,
+                    ua = args.optString("ua").ifBlank { plugin.ua },
+                    waitSelector = waitFor?.optString("selector").orEmpty(),
+                    waitJs = waitFor?.optString("js").orEmpty(),
+                    waitMs = args.optLong("waitMs", 0L),
+                    waitForMs = waitFor?.optLong("ms", 0L) ?: 0L,
+                    hookPattern = hook?.optString("urlPattern").orEmpty(),
+                    hookTimeoutMs = hook?.optLong("timeoutMs", 0L) ?: 0L,
+                    timeoutSec = args.optLong("timeoutSec", PluginWebHost.DEFAULT_TIMEOUT_SEC).coerceIn(3L, cap),
+                    cookieDomains = cookieDomains
+                )
+            )
         }
 
         /**
@@ -454,14 +627,33 @@ object PluginRuntime {
                 PluginWebBus.close(requestId)
                 return@respond fail("E_WEB_TIMEOUT", "等待用户操作超时（${OPEN_WEB_TIMEOUT_MS / 1000 / 60} 分钟）")
             }
-            holder.get() ?: fail("E_WEB", "授权页没有返回结果")
+            val result = holder.get() ?: return@respond fail("E_WEB", "授权页没有返回结果")
+            // ★ 会话回写（自动落库）：用户在授权页登录成功后，抓到的 Cookie 直接写进本插件账号，
+            //   插件不必再调一次 session.save。`autoSave:false` 可关掉（插件想自己决定存什么时）。
+            //   用合并语义（同名新值覆盖）：不覆盖用户此前登录的其它域 Cookie。
+            if (result.optBoolean("ok", false) && args.optBoolean("autoSave", true)) {
+                val cookie = result.optString("cookie")
+                if (cookie.isNotBlank()) {
+                    val saved = runCatching { persistSession(cookie, "", true) }.getOrNull()
+                    if (saved != null) result.put("autoSaved", true)
+                }
+            }
+            result
         }
 
         /**
-         * 把直链交给宿主下载器：`{url, filename?, headers?}` → `{ok:true, taskId:n}`。
+         * 把直链交给宿主下载器：
+         * `{url, filename?, headers?, size?, mergeAudioUrl?, mergeAudioHeaders?, audioOnly?, motionUrl?,
+         *   fallbackUrl?, platform?}` → `{ok:true, taskId:n, url}`。
          *
-         * 需要 `download` 权限，且 url 主机在 `request:` 白名单里；带 `session` 权限时会自动补当前账号 Cookie
-         * （插件自己给了 Cookie 头就不覆盖）。宿主下载器没就绪（应用没进主界面）时回 `E_NO_HOST`。
+         * 需要 `download` 权限，且 url（以及 mergeAudioUrl / motionUrl / fallbackUrl）的主机都在
+         * `request:` 白名单里；带 `session` 权限时会自动补当前账号 Cookie（插件自己给了 Cookie 头就不覆盖）。
+         * 宿主下载器没就绪（应用没进主界面）时回 `E_NO_HOST`。
+         *
+         * ★ 参数名逐字对齐 [com.mustard.app.data.download.DownloadManager.enqueue]：
+         *   `size` → `size`、`mergeAudioUrl` → `mergeAudioUrl`、`mergeAudioHeaders` → `mergeAudioHeaders`、
+         *   `audioOnly` → `audioOnly`、`motionUrl` → `motionUrl`、`fallbackUrl` → `fallbackUrl`、
+         *   `platform` → `platform`。合轨 / 动图 / 只留音频这三类任务宿主会强制走内置下载器。
          */
         @JavascriptInterface
         fun download(argsJson: String): String = respond(PluginPermissions.DOWNLOAD) {
@@ -471,24 +663,109 @@ object PluginRuntime {
             val host = runCatching { URL(url).host }.getOrNull().orEmpty()
             if (!plugin.allowsHost(host)) return@respond fail("E_DOMAIN", "域名不在白名单：$host")
 
-            val headers = LinkedHashMap<String, String>()
-            args.optJSONObject("headers")?.let { obj ->
-                obj.keys().forEach { k ->
+            /** 把插件的 headers 对象转成宿主下载器要的 Map（丢空键/空值） */
+            fun headMap(obj: JSONObject?): LinkedHashMap<String, String> {
+                val out = LinkedHashMap<String, String>()
+                obj?.keys()?.forEach { k ->
                     val v = obj.optString(k)
-                    if (k.isNotBlank() && v.isNotBlank()) headers[k] = v
+                    if (k.isNotBlank() && v.isNotBlank()) out[k] = v
                 }
+                return out
             }
-            if (plugin.has(PluginPermissions.SESSION) &&
-                headers.keys.none { it.equals("Cookie", ignoreCase = true) }
-            ) {
+
+            val headers = headMap(args.optJSONObject("headers"))
+            val mergeAudioUrl = args.optString("mergeAudioUrl")
+            val mergeAudioHeaders = headMap(args.optJSONObject("mergeAudioHeaders"))
+            val motionUrl = args.optString("motionUrl")
+            val fallbackUrl = args.optString("fallbackUrl")
+
+            // 这三个也是宿主会去拉的直链：同样要过白名单，不能拿它当跳板
+            val extraLinks = listOf(
+                "mergeAudioUrl" to mergeAudioUrl,
+                "motionUrl" to motionUrl,
+                "fallbackUrl" to fallbackUrl
+            )
+            for (pair in extraLinks) {
+                if (pair.second.isBlank()) continue
+                val h = runCatching { URL(pair.second).host }.getOrNull().orEmpty()
+                if (!plugin.allowsHost(h)) return@respond fail("E_DOMAIN", pair.first + " 的域名不在白名单：" + h)
+            }
+
+            if (plugin.has(PluginPermissions.SESSION)) {
                 val cookie = PluginAccounts.cookieForActive(context, plugin.id)
-                if (cookie.isNotBlank()) headers["Cookie"] = cookie
+                if (cookie.isNotBlank()) {
+                    if (headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+                        headers["Cookie"] = cookie
+                    }
+                    // 音轨与主轨通常同一站点：音轨没给 Cookie 时也补上（各平台都校验）
+                    if (mergeAudioUrl.isNotBlank() &&
+                        mergeAudioHeaders.keys.none { it.equals("Cookie", ignoreCase = true) }
+                    ) {
+                        mergeAudioHeaders["Cookie"] = cookie
+                    }
+                }
             }
             if (!PluginDownloads.isReady) {
                 return@respond fail("E_NO_HOST", "宿主下载器未就绪（应用主界面没起来时不可用）")
             }
-            val taskId = runBlocking { PluginDownloads.enqueue(url, args.optString("filename"), headers) }
+            val taskId = runBlocking {
+                PluginDownloads.enqueue(
+                    url = url,
+                    filename = args.optString("filename"),
+                    headers = headers,
+                    size = args.optLong("size", -1L),
+                    mergeAudioUrl = mergeAudioUrl,
+                    mergeAudioHeaders = mergeAudioHeaders,
+                    audioOnly = args.optBoolean("audioOnly", false),
+                    motionUrl = motionUrl,
+                    platform = args.optString("platform"),
+                    fallbackUrl = fallbackUrl
+                )
+            }
             JSONObject().put("ok", true).put("taskId", taskId).put("url", url)
+        }
+
+        /**
+         * 读宿主的 Cookie jar：`{domain, domains?}` → `{ok:true, domain, cookie:"...", cookies:{domain:cookie}}`。
+         *
+         * 需要 `session` 权限，且每个域都要在 `request:` 白名单里（否则插件能借这里读任意站的 Cookie）。
+         * 值来自 WebView 的 [android.webkit.CookieManager]：插件在授权页（`openWeb`）或
+         * `webviewEval` 里登录过的站，这里能直接读到；HttpOnly 的 Cookie 也能读到。
+         *
+         * ★ CookieManager 只能在有 Looper 的线程用，桥线程没有，所以这里切主线程读。
+         */
+        @JavascriptInterface
+        fun cookies(argsJson: String): String = respond(PluginPermissions.SESSION) {
+            val args = jsonOf(argsJson)
+            val requested = LinkedHashSet<String>()
+            val single = hostOfUrl(args.optString("domain"))
+            if (single.isNotBlank()) requested.add(single)
+            args.optJSONArray("domains")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val h = hostOfUrl(arr.optString(i))
+                    if (h.isNotBlank()) requested.add(h)
+                }
+            }
+            if (requested.isEmpty()) return@respond fail("E_ARGS", "缺少 domain")
+            for (d in requested) {
+                if (!plugin.allowsHost(d)) return@respond fail("E_DOMAIN", "域名不在白名单：$d")
+            }
+            val map = JSONObject()
+            val flat = ArrayList<String>()
+            for (d in requested) {
+                val c = cookieOnMain(d)
+                if (c.isBlank()) continue
+                map.put(d, c)
+                c.split(';').forEach { part ->
+                    val p = part.trim()
+                    if (p.indexOf('=') > 0) flat.add(p)
+                }
+            }
+            JSONObject()
+                .put("ok", true)
+                .put("domain", single.ifBlank { requested.first() })
+                .put("cookie", flat.joinToString("; "))
+                .put("cookies", map)
         }
 
         /**
@@ -586,8 +863,81 @@ object PluginRuntime {
             if (url.isBlank()) return fail("E_ARGS", "缺少 url")
             val host = runCatching { URL(url).host }.getOrNull().orEmpty()
             if (!plugin.allowsHost(host)) return fail("E_DOMAIN", "域名不在白名单：$host")
-            return JSONObject(doRequest(url, item)).put("ok", true)
+            return try {
+                JSONObject(doRequest(url, item)).put("ok", true)
+            } catch (e: PrivateHostException) {
+                fail("E_PRIVATE", e.message ?: "目标地址不允许")
+            } catch (e: SecurityException) {
+                fail("E_PERM", e.message ?: "缺少权限")
+            }
         }
+
+        /** 主线程读 CookieManager（`getCookie` 依赖当前线程的 Looper；桥线程没有） */
+        private fun cookieOnMain(host: String): String {
+            val read = {
+                runCatching {
+                    android.webkit.CookieManager.getInstance().getCookie("https://$host")
+                }.getOrNull().orEmpty()
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) return read()
+            val holder = AtomicReference("")
+            val latch = CountDownLatch(1)
+            if (!main.post { holder.set(read()); latch.countDown() }) return ""
+            return if (latch.await(3, TimeUnit.SECONDS)) holder.get() else ""
+        }
+
+        /**
+         * 把 Cookie / extra 写进「当前生效的插件账号」，返回账号 id。
+         *
+         * 没有账号时新建一个（label = 插件名）。[merge] = 同名新值覆盖（见 [mergeCookie] / [mergeExtra]）。
+         */
+        private fun persistSession(cookie: String, extra: String, merge: Boolean): String {
+            val existing = PluginAccounts.active(context, plugin.id)
+            val accountId = existing?.id?.takeIf { it.isNotBlank() }
+                ?: java.util.UUID.randomUUID().toString()
+            val savedCookie = if (merge && existing != null) mergeCookie(existing.cookie, cookie) else cookie
+            val savedExtra = if (merge && existing != null) mergeExtra(existing.extra, extra) else extra
+            PluginAccounts.upsert(
+                context,
+                plugin.id,
+                PluginAccounts.Account(
+                    id = accountId,
+                    label = existing?.label?.takeIf { it.isNotBlank() } ?: plugin.name,
+                    cookie = savedCookie,
+                    extra = savedExtra
+                )
+            )
+            return accountId
+        }
+
+        /** Cookie 合并：`a=1; b=2` + `b=3; c=4` → `a=1; b=3; c=4`（同名新值覆盖，顺序按首次出现） */
+        private fun mergeCookie(old: String, new: String): String {
+            if (old.isBlank()) return new
+            if (new.isBlank()) return old
+            val merged = LinkedHashMap<String, String>()
+            (old.split(';') + new.split(';')).forEach { part ->
+                val s = part.trim()
+                if (s.isEmpty()) return@forEach
+                val name = s.substringBefore('=').trim()
+                if (name.isEmpty()) return@forEach
+                merged[name] = s.substringAfter('=', "").trim()
+            }
+            return merged.entries.joinToString("; ") { (k, v) -> if (v.isEmpty()) k else "$k=$v" }
+        }
+
+        /** extra 合并：两边都是 JSON 对象时按 key 覆盖；任一边不是对象（或个人凭证那种裸串）就整体用新的 */
+        private fun mergeExtra(old: String, new: String): String {
+            if (old.isBlank()) return new
+            if (new.isBlank()) return old
+            val oldObj = runCatching { JSONObject(old) }.getOrNull() ?: return new
+            val newObj = runCatching { JSONObject(new) }.getOrNull() ?: return new
+            newObj.keys().forEach { k -> oldObj.put(k, newObj.opt(k)) }
+            return oldObj.toString()
+        }
+
+        /** device 的能力：显式 `device` 或老清单的 `session`（子权限，见 [device]） */
+        private fun hasDevicePerm(): Boolean =
+            plugin.has(PluginPermissions.DEVICE) || plugin.has(PluginPermissions.SESSION)
 
         private fun jsonOf(raw: String): JSONObject =
             runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
@@ -621,73 +971,265 @@ object PluginRuntime {
             return false
         }
 
+        /**
+         * 宿主代发 HTTP（v2）。
+         *
+         * 老参数（`url` / `method` / `headers` / `body` / `as:'text'|'json'` / `timeoutSec` / `range`）
+         * 行为不变，新增：
+         * - `as:"base64"`：`body` 是响应的 base64（二进制、加密 blob、验证码图；另带 `size` / `encoding`）
+         * - `charset:"gbk"|"gb18030"|"utf-8"|...`：按指定编码解码；缺省读 `Content-Type` 的 charset，
+         *   再缺省 UTF-8（老版本恒按 UTF-8 读，GBK 站点必然乱码）
+         * - `retry:{times, backoffMs}`：只对「5xx」和「连接/读超时等 IO 异常」重试，times 上限 3，
+         *   线性退避（backoffMs × 第几次）
+         * - `allowPrivate:true`：允许访问私网/本机地址（**必须**同时声明 `private` 权限）
+         *
+         * ★ 私网拦截：目标主机解析到 `127/8` / `10/8` / `172.16/12` / `192.168/16` / `169.254/16` /
+         *   `::1`（以及 `0/8`、`fc00::/7`、`localhost`）时直接抛 [PrivateHostException]，一个字节都不发。
+         *   重定向**自己跟**（最多 [MAX_REDIRECTS] 跳）：自动跟随会跳过每一跳的校验，
+         *   公开站点一个 302 就能把宿主引到 127.0.0.1 —— 那是最典型的绕法。
+         */
         private fun doRequest(url: String, args: JSONObject): String {
             val method = args.optString("method", "GET").uppercase()
             val timeout = args.optInt("timeoutSec", 20).coerceIn(1, 120) * 1000
             val headers = args.optJSONObject("headers")
             val body = args.optString("body")
-            val asJson = args.optString("as", "text") == "json"
-
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = timeout
-            conn.readTimeout = timeout
-            conn.instanceFollowRedirects = true
-            conn.requestMethod = method
-            conn.setRequestProperty("User-Agent", plugin.ua.ifBlank { "Mozilla/5.0 (Linux; Android 14) Mustard/2.0" })
-            headers?.keys()?.forEach { k -> conn.setRequestProperty(k, headers.optString(k)) }
-            // ★ 分段/流式：`range: "bytes=0-1023"` 透传成 Range 头（206 + content-range 由下面回传）。
-            //   插件自己在 headers 里写了 Range 就以它为准 —— 同一个头设两次，后设的会盖掉前一个。
+            val asMode = args.optString("as", "text").lowercase()
+            val charsetArg = args.optString("charset")
             val range = args.optString("range")
-            if (range.isNotBlank() && !hasHeader(headers, "Range")) {
-                conn.setRequestProperty("Range", range)
-            }
-            // 带上插件登录态（session 权限）
-            // ★ 插件自己给了 Cookie 头就不再覆盖：插件最清楚自己要哪几个字段（小红书插件就会把
-            //   session().cookie 显式写进请求头）。以前是无条件覆盖，插件写的 Cookie 会被宿主
-            //   静默替换成账号表里那份，排障时从请求上看不出差别，等于白写。
-            if (plugin.has("session") && !hasHeader(headers, "Cookie")) {
-                // 多账号：带「当前生效账号」的 Cookie
-                val cookie = PluginAccounts.cookieForActive(context, plugin.id)
-                if (cookie.isNotBlank()) conn.setRequestProperty("Cookie", cookie)
-            }
-            if (method != "GET" && body.isNotBlank()) {
-                conn.doOutput = true
-                conn.outputStream.use { it.write(body.toByteArray()) }
+            val retry = args.optJSONObject("retry")
+            val retryTimes = (retry?.optInt("times", 0) ?: args.optInt("retry", 0)).coerceIn(0, 3)
+            val backoffMs = (retry?.optLong("backoffMs", 300L) ?: 300L).coerceIn(0L, 5_000L)
+            val allowPrivate = args.optBoolean("allowPrivate", false)
+            // 放行私网是「声明 + 调用」双闸：只有清单里的 private 权限还不够，还得显式传 allowPrivate；
+            // 反过来传了 allowPrivate 却没声明权限，按缺权限处理（不回退成「静默拦截」）。
+            if (allowPrivate && !plugin.has(PluginPermissions.PRIVATE)) {
+                throw SecurityException("插件未声明权限 private（allowPrivate:true 需要它）")
             }
 
-            val code = conn.responseCode
-            // 响应头（插件要拿 Set-Cookie / x-captcha-token 这类东西）
-            val respHeaders = JSONObject()
-            conn.headerFields.forEach { (k, v) ->
-                if (k != null && v != null && v.isNotEmpty()) {
-                    respHeaders.put(k, v.joinToString("\n"))
-                    if (k.equals("Set-Cookie", ignoreCase = true)) {
-                        val cookies = v.mapNotNull { it.substringBefore(';').takeIf { c -> c.contains('=') } }
-                        if (cookies.isNotEmpty()) respHeaders.put("set-cookie", cookies.joinToString("; "))
-                    }
+            var attempt = 0
+            while (true) {
+                if (attempt > 0 && backoffMs > 0L) Thread.sleep(backoffMs * attempt)
+                try {
+                    return executeOnce(
+                        url, method, body, headers, timeout, asMode, charsetArg, range, allowPrivate
+                    ).toString()
+                } catch (e: HttpServerError) {
+                    // 5xx：还有重试次数就再来一次，否则把这次的响应原样交回（状态码/响应体对插件都有用）
+                    if (attempt >= retryTimes) return e.payload.toString()
+                    attempt++
+                } catch (e: java.net.SocketTimeoutException) {
+                    if (attempt >= retryTimes) throw e
+                    attempt++
+                } catch (e: java.io.IOException) {
+                    if (attempt >= retryTimes) throw e
+                    attempt++
                 }
             }
-            // ★ 206 分段请求要把 content-range 原样交回插件：`headerFields` 的键在
-            //   HttpURLConnection 各实现里大小写不统一（"Content-Range" / "content-range" 都出现过），
-            //   这里额外压一个小写别名，插件读 `r.headers['content-range']` 一定拿得到。
-            runCatching {
-                val contentRange = conn.getHeaderField("content-range")
-                    ?: conn.getHeaderField("Content-Range")
-                if (!contentRange.isNullOrBlank()) respHeaders.put("content-range", contentRange)
+        }
+
+        /** 发一次请求（内部自己跟 3xx）；5xx 抛 [HttpServerError] 让上层决定要不要重试 */
+        private fun executeOnce(
+            url: String,
+            method: String,
+            body: String,
+            headers: JSONObject?,
+            timeout: Int,
+            asMode: String,
+            charsetArg: String,
+            range: String,
+            allowPrivate: Boolean
+        ): JSONObject {
+            var currentUrl = url
+            var currentMethod = method
+            var currentBody = body
+            var hops = 0
+            while (true) {
+                guardPrivateHost(currentUrl, allowPrivate)
+                val c = URL(currentUrl).openConnection() as HttpURLConnection
+                try {
+                    c.connectTimeout = timeout
+                    c.readTimeout = timeout
+                    c.instanceFollowRedirects = false
+                    c.requestMethod = currentMethod
+                    c.setRequestProperty(
+                        "User-Agent",
+                        plugin.ua.ifBlank { "Mozilla/5.0 (Linux; Android 14) Mustard/2.0" }
+                    )
+                    headers?.keys()?.forEach { k -> c.setRequestProperty(k, headers.optString(k)) }
+                    // ★ 分段/流式：`range: "bytes=0-1023"` 透传成 Range 头（206 + content-range 由下面回传）。
+                    //   插件自己在 headers 里写了 Range 就以它为准 —— 同一个头设两次，后设的会盖掉前一个。
+                    if (range.isNotBlank() && !hasHeader(headers, "Range")) {
+                        c.setRequestProperty("Range", range)
+                    }
+                    // 带上插件登录态（session 权限）
+                    // ★ 插件自己给了 Cookie 头就不再覆盖：插件最清楚自己要哪几个字段（小红书插件就会把
+                    //   session().cookie 显式写进请求头）。以前是无条件覆盖，插件写的 Cookie 会被宿主
+                    //   静默替换成账号表里那份，排障时从请求上看不出差别，等于白写。
+                    if (plugin.has("session") && !hasHeader(headers, "Cookie")) {
+                        val cookie = PluginAccounts.cookieForActive(context, plugin.id)
+                        if (cookie.isNotBlank()) c.setRequestProperty("Cookie", cookie)
+                    }
+                    if (currentMethod != "GET" && currentMethod != "HEAD" && currentBody.isNotBlank()) {
+                        c.doOutput = true
+                        c.outputStream.use { it.write(currentBody.toByteArray()) }
+                    }
+
+                    val code = c.responseCode
+                    // 3xx 自己跟（304 没有 Location 语义，不进这个分支）
+                    if (code in 300..399 && code != 304) {
+                        val location = c.getHeaderField("Location")
+                        if (!location.isNullOrBlank() && hops < MAX_REDIRECTS) {
+                            val next = runCatching { URL(URL(currentUrl), location).toString() }.getOrNull()
+                            if (next != null) {
+                                if (code == 303 ||
+                                    ((code == 301 || code == 302) &&
+                                        currentMethod != "GET" && currentMethod != "HEAD")
+                                ) {
+                                    currentMethod = "GET"
+                                    currentBody = ""
+                                }
+                                currentUrl = next
+                                hops++
+                                continue
+                            }
+                        }
+                    }
+
+                    // 响应头（插件要拿 Set-Cookie / x-captcha-token 这类东西）
+                    val respHeaders = JSONObject()
+                    val fields = c.headerFields
+                    for ((k, v) in fields) {
+                        if (k == null || v == null || v.isEmpty()) continue
+                        respHeaders.put(k, v.joinToString("\n"))
+                        if (k.equals("Set-Cookie", ignoreCase = true)) {
+                            val cookies = v.mapNotNull { one -> one.substringBefore(';').takeIf { it.contains('=') } }
+                            if (cookies.isNotEmpty()) respHeaders.put("set-cookie", cookies.joinToString("; "))
+                        }
+                    }
+                    // ★ 206 分段请求要把 content-range 原样交回插件：`headerFields` 的键在
+                    //   HttpURLConnection 各实现里大小写不统一（"Content-Range" / "content-range" 都出现过），
+                    //   这里额外压一个小写别名，插件读 `r.headers['content-range']` 一定拿得到。
+                    runCatching {
+                        val contentRange = c.getHeaderField("content-range")
+                            ?: c.getHeaderField("Content-Range")
+                        if (!contentRange.isNullOrBlank()) respHeaders.put("content-range", contentRange)
+                    }
+
+                    val stream = if (code in 200..299) c.inputStream else c.errorStream
+                    val bytes = runCatching { stream?.use { it.readBytes() } }.getOrNull() ?: ByteArray(0)
+                    val contentType = runCatching { c.contentType }.getOrNull()
+
+                    val out = JSONObject().put("status", code).put("headers", respHeaders)
+                    when (asMode) {
+                        "base64" -> {
+                            out.put("body", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                            out.put("size", bytes.size)
+                            out.put("encoding", "base64")
+                        }
+                        "json" -> {
+                            val text = decodeBody(bytes, charsetArg, contentType)
+                            out.put("body", runCatching { JSONObject(text) }.getOrNull() ?: JSONArray())
+                        }
+                        else -> out.put("body", decodeBody(bytes, charsetArg, contentType))
+                    }
+                    if (code >= 500) throw HttpServerError(out)
+                    return out
+                } finally {
+                    runCatching { c.disconnect() }
+                }
             }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            conn.disconnect()
+        }
 
-            val bodyValue: Any = if (asJson) {
-                runCatching { JSONObject(text) }.getOrNull() ?: JSONArray()
-            } else text
+        /** 私网/本机地址拦截（`allowPrivate` 为 true 时整段跳过） */
+        private fun guardPrivateHost(rawUrl: String, allowPrivate: Boolean) {
+            if (allowPrivate) return
+            val host = runCatching { URL(rawUrl).host }.getOrNull().orEmpty().trim()
+            if (host.isBlank()) return
+            // IPv6 字面量在 URL 里带方括号（[::1]），InetAddress 不认方括号
+            val bare = host.removePrefix("[").removeSuffix("]")
+            if (bare.equals("localhost", ignoreCase = true)) throw PrivateHostException(host)
+            val addrs = runCatching { java.net.InetAddress.getAllByName(bare) }.getOrNull() ?: return
+            for (a in addrs) {
+                if (isPrivateAddress(a)) throw PrivateHostException(host)
+            }
+        }
 
-            return JSONObject()
-                .put("status", code)
-                .put("headers", respHeaders)
-                .put("body", bodyValue)
-                .toString()
+        /** 字节 → 文本；显式 `charset` 优先，其次 `Content-Type` 里的 charset，最后 UTF-8 */
+        private fun decodeBody(bytes: ByteArray, charsetArg: String, contentType: String?): String {
+            val name = charsetArg.trim().ifBlank { charsetOfContentType(contentType) }
+            val data = stripUtf8Bom(bytes)
+            return runCatching { String(data, resolveCharset(name)) }
+                .getOrElse { String(data, Charsets.UTF_8) }
         }
     }
+}
+
+/** 插件请求打到私网/本机：不重试、不吞掉，由桥翻成 `E_PRIVATE` */
+internal class PrivateHostException(host: String) : RuntimeException(
+    "目标主机 $host 解析到私网/本机地址（127/8、10/8、172.16/12、192.168/16、169.254/16、::1），已拒绝；" +
+        "确需访问请声明 private 权限并传 allowPrivate:true"
+)
+
+/** 5xx 响应：带着已读好的响应体往上抛，让重试逻辑决定「再来一次」还是「原样交回」 */
+private class HttpServerError(val payload: JSONObject) : Exception("HTTP 5xx")
+
+/** 手动跟随重定向的上限 */
+private const val MAX_REDIRECTS = 5
+
+/** 从 `Content-Type` 里抠 charset（`text/html; charset=GBK` → `GBK`） */
+private fun charsetOfContentType(contentType: String?): String {
+    if (contentType.isNullOrBlank()) return ""
+    val m = Regex("charset\\s*=\\s*\"?([A-Za-z0-9_.\\-]+)", RegexOption.IGNORE_CASE).find(contentType)
+    return m?.groupValues?.get(1).orEmpty()
+}
+
+/**
+ * 解析字符集。
+ *
+ * ★ Android 上 `gb2312` / `gbk` 的别名注册不齐（部分内核只认 GBK / GB18030），
+ *   `Charset.forName("gb2312")` 会抛 UnsupportedCharsetException —— 落到 GB18030（GBK 的超集，
+ *   覆盖 GB2312/GBK 的全部字符）比回退 UTF-8 正确得多。
+ */
+private fun resolveCharset(name: String): java.nio.charset.Charset {
+    val raw = name.trim().ifBlank { "utf-8" }
+    runCatching { return java.nio.charset.Charset.forName(raw) }
+    if (raw.lowercase().startsWith("gb")) {
+        runCatching { return java.nio.charset.Charset.forName("GB18030") }
+        runCatching { return java.nio.charset.Charset.forName("GBK") }
+    }
+    return Charsets.UTF_8
+}
+
+/** 去掉 UTF-8 BOM：带 BOM 的 JSON 交给 `JSONObject` 会直接解析失败 */
+private fun stripUtf8Bom(bytes: ByteArray): ByteArray =
+    if (bytes.size >= 3 &&
+        bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+    ) {
+        bytes.copyOfRange(3, bytes.size)
+    } else {
+        bytes
+    }
+
+/** 是不是「插件不该碰的地址」：本机 / 私网 / 链路本地 / 云元数据 */
+private fun isPrivateAddress(a: java.net.InetAddress): Boolean {
+    if (a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress) return true
+    val b = a.address
+    if (b.size == 4) {
+        val o0 = b[0].toInt() and 0xFF
+        val o1 = b[1].toInt() and 0xFF
+        return when {
+            o0 == 0 -> true                    // 0/8（「本机」的别名）
+            o0 == 127 -> true                  // 127/8
+            o0 == 10 -> true                   // 10/8
+            o0 == 172 && o1 in 16..31 -> true  // 172.16/12
+            o0 == 192 && o1 == 168 -> true     // 192.168/16
+            o0 == 169 && o1 == 254 -> true     // 169.254/16（云厂商元数据 169.254.169.254）
+            else -> false
+        }
+    }
+    if (b.size == 16) {
+        val first = b[0].toInt() and 0xFF
+        if (first and 0xFE == 0xFC) return true // fc00::/7（IPv6 ULA）
+    }
+    return false
 }

@@ -232,5 +232,6 @@
     <string name="lg_generic_login_unsupported">没有配置账号登录接口，请改用网页登录或手动填 Cookie</string>
     <string name="lg_generic_network_error">网络请求失败，请检查网络后重试</string>
     <string name="lg_generic_no_credential">登录接口返回成功，但没拿到可用的登录凭据</string>
+    <string name="lg_generic_domain_denied">插件未声明该域名的访问权限，请求已被拦截</string>
     <string name="lg_generic_help">前往设置</string>
 </resources>

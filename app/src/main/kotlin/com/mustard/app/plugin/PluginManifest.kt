@@ -18,7 +18,14 @@ data class PluginManifest(
     val name: String,
     val version: Int,
     val spec: String = "1.0",
-    val minApp: String = "2.0.0",
+    /**
+     * 插件要求的最低宿主版本（`>=` 判定，见 [PluginHostContract.satisfies]）。
+     *
+     * **不填 = 不限制**。现存 22 个插件全都写了 `minApp: "2.0.0"`（实测统计），
+     * 而宿主当前是 `2.0.0-dev1` —— 所以 `-devN` 这类构建标签不参与比较（详见 [PluginHostContract]），
+     * 否则这条闸门一上就把 22 个插件全部挡在门外。
+     */
+    val minApp: String = "",
     val type: String = TYPE_MEDIA,
     val description: String = "",
     val match: List<String> = emptyList(),
@@ -259,7 +266,7 @@ data class PluginManifest(
                 name = o.optString("name", o.optString("id")),
                 version = o.optInt("version", 1),
                 spec = o.optString("spec", "1.0"),
-                minApp = o.optString("minApp", "2.0.0"),
+                minApp = o.optString("minApp", "").trim(),
                 type = o.optString("type", TYPE_MEDIA),
                 description = o.optString("description"),
                 match = o.optJSONArray("match").toStringList(),

@@ -39,6 +39,7 @@ import com.mustard.app.data.network.HttpClients
 import com.mustard.app.data.network.video.VideoPlatform
 import com.mustard.app.util.AppStrings
 import com.mustard.app.util.DiagnosticLog
+import com.mustard.app.util.LogRedactor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -72,10 +73,16 @@ import java.util.UUID
  */
 object PluginGenericLogin {
 
-    /** 一次登录 / 发码的结果：`ok=false` 时 [message] 是可直接展示给用户的错误文案 */
-    data class Outcome(val ok: Boolean, val message: String = "")
+    /**
+     * 一次登录 / 发码的结果：`ok=false` 时 [message] 是可直接展示给用户的错误文案，
+     * [code] 是排查用的错误码（`E_DOMAIN` 等），界面不显示。
+     */
+    data class Outcome(val ok: Boolean, val message: String = "", val code: String = "")
 
     private const val DEFAULT_UA = "Mozilla/5.0 (Linux; Android 14) Mustard/2.0"
+
+    /** 登录请求不允许使用的 HTTP 方法：字段（含密码）会被拼进查询串 */
+    private val GET_LIKE_METHODS = setOf("GET", "HEAD")
 
     // ======================= 对外入口（界面按 tab 调这几个） =======================
 
@@ -135,6 +142,8 @@ object PluginGenericLogin {
         val spec = plugin.login ?: return Outcome(false, errorText(R.string.lg_generic_network_error))
         if (!spec.supportsSms) return Outcome(false, errorText(R.string.lg_generic_login_unsupported))
         if (account.isBlank()) return Outcome(false, errorText(R.string.lg_generic_login_failed))
+        // 与 webviewEval / openWeb / download 同一道闸：请求域名必须在插件的 request: 白名单里
+        denyHost(plugin, spec.smsApi)?.let { return it }
         val fields = render(spec.smsBody, mapOf("account" to account, "phone" to account))
         val res = execute(
             url = spec.smsApi,
@@ -164,8 +173,9 @@ object PluginGenericLogin {
         if (cookie.isEmpty() || !cookie.contains('=')) {
             return Outcome(false, errorText(R.string.lg_generic_cookie_invalid))
         }
-        val extra = JSONObject()
-        persist(context, plugin, cookie, extra)
+        // extra 传 null = 「只换 Cookie，已有的 extra（token / deviceId 等）原样保留」：
+        // 令牌型平台（迅雷 / 123 / 光鸭 / 优享）手动重填 Cookie 后 token 不会被清零
+        persist(context, plugin, cookie, null)
         DiagnosticLog.event("plugin_login", "cookie_saved", "plugin=${plugin.id} domains=${spec.cookieDomains.size}")
         return Outcome(true)
     }
@@ -186,6 +196,8 @@ object PluginGenericLogin {
         extra: Map<String, String>
     ): Outcome {
         val spec = plugin.login ?: return Outcome(false, errorText(R.string.lg_generic_cookie_invalid))
+        // 网页登录的入口地址同样要在白名单里：否则插件可以借「网页登录 + web.extract」读任意站点内容
+        denyHost(plugin, spec.webEntry)?.let { return it }
         val cookieText = cookie.trim()
         val extraObject = JSONObject()
         extra.forEach { (k, v) -> if (k.isNotBlank() && v.isNotBlank()) extraObject.put(k, v) }
@@ -206,7 +218,8 @@ object PluginGenericLogin {
      *
      * ★ 必须在主线程调用（[CookieManager] 依赖当前线程的 Looper）；界面侧的自动检测与「保存」都跑在主线程。
      */
-    fun probeCookies(spec: PluginManifest.LoginSpec): String = harvestCookies(spec, "")
+    fun probeCookies(plugin: PluginManifest, spec: PluginManifest.LoginSpec): String =
+        harvestCookies(plugin, spec, "")
 
     /**
      * 取一张图形验证码：返回可显示的内容（http(s) 图片地址 / `data:image/...` / 纯文本验证码）。
@@ -217,6 +230,7 @@ object PluginGenericLogin {
     suspend fun fetchCaptcha(plugin: PluginManifest): String? {
         val spec = plugin.login ?: return null
         if (!spec.supportsCaptcha) return null
+        denyHost(plugin, spec.captchaApi)?.let { return null }
         val res = execute(
             url = spec.captchaApi,
             method = spec.captchaMethod,
@@ -248,7 +262,7 @@ object PluginGenericLogin {
      *   漏掉任何一类都可能让插件带着「看着有、其实残缺」的 Cookie 去请求（就是原版踩过的假登录）。
      * ★ 必须在主线程调用（[CookieManager] 依赖当前线程的 Looper）。
      */
-    private fun harvestCookies(spec: PluginManifest.LoginSpec, setCookie: String): String {
+    private fun harvestCookies(plugin: PluginManifest, spec: PluginManifest.LoginSpec, setCookie: String): String {
         val merged = LinkedHashMap<String, String>()
         fun absorb(raw: String?) {
             raw.orEmpty().split(';').forEach { part ->
@@ -265,15 +279,20 @@ object PluginGenericLogin {
         absorb(setCookie)
         val manager = runCatching { CookieManager.getInstance() }.getOrNull()
         if (manager != null) {
-            hostsOf(spec).forEach { host ->
+            hostsOf(plugin, spec).forEach { host ->
                 absorb(runCatching { manager.getCookie("https://$host") }.getOrNull())
             }
         }
         return merged.entries.joinToString("; ") { (name, value) -> "$name=$value" }
     }
 
-    /** 该配置对应的「要抓 Cookie 的主机」：cookieDomains（补 www. 变体）+ 接口/网页登录地址的主机 */
-    fun hostsOf(spec: PluginManifest.LoginSpec): List<String> {
+    /**
+     * 该配置对应的「要抓 Cookie 的主机」：cookieDomains（补 www. 变体）+ 接口/网页登录地址的主机。
+     *
+     * ★ 结果只保留插件用 `request:<domain>` 声明过的域：抓 Cookie 等于把该域的登录态交给插件，
+     *   清单写了某个域不等于宿主就该替它去读（与能力层的域名闸门同一口径）。
+     */
+    fun hostsOf(plugin: PluginManifest, spec: PluginManifest.LoginSpec): List<String> {
         val out = LinkedHashSet<String>()
         spec.cookieDomains.forEach { raw ->
             val d = normalizeDomain(raw)
@@ -282,12 +301,47 @@ object PluginGenericLogin {
                 if (!d.startsWith("www.")) out.add("www.$d")
             }
         }
-        runCatching { java.net.URI(spec.api).host }.getOrNull()
-            ?.takeIf { it.isNotBlank() }?.let { out.add(it) }
-        runCatching { java.net.URI(spec.webEntry).host }.getOrNull()
-            ?.takeIf { it.isNotBlank() }?.let { out.add(it) }
-        return out.toList()
+        hostOf(spec.api)?.let { out.add(it) }
+        hostOf(spec.webEntry)?.let { out.add(it) }
+        return out.filter { plugin.allowsHost(it) }
     }
+
+    /**
+     * 网页登录入口是否可用：地址非空，且主机在插件的 `request:` 白名单里。
+     *
+     * 界面据此决定是否显示「网页登录」tab（[com.mustard.app.ui.login.GenericLoginScreen] 的
+     * `webEntryAllowed`）—— 否则插件可以把 `login.web.url` 指向任意站点，
+     * 再用 `web.extract` 把那个页面的内容当凭证取走。
+     */
+    fun webEntryAllowed(plugin: PluginManifest): Boolean {
+        val spec = plugin.login ?: return false
+        if (spec.webEntry.isBlank()) return false
+        val host = hostOf(spec.webEntry) ?: return false
+        return plugin.allowsHost(host)
+    }
+
+    /**
+     * 域名闸门：`url` 的主机必须是插件用 `request:<domain>` 声明过的，否则返回失败结果。
+     *
+     * ★ 与 webviewEval / openWeb / download 的能力层同一口径（[PluginManifest.allowsHost]）；
+     *   URL 解析不出主机时同样拒绝 ——「校验不了」不等于「允许」。
+     * ★ 登录引擎会把用户输入的明文密码发出去，这道闸不放开就等于允许插件外发到任意域。
+     */
+    private fun denyHost(plugin: PluginManifest, url: String): Outcome? {
+        val host = hostOf(url)
+        if (host != null && plugin.allowsHost(host)) return null
+        val shown = host ?: "?"
+        DiagnosticLog.warn("plugin_login", "domain_denied", "plugin=${plugin.id} host=$shown")
+        return Outcome(
+            false,
+            message = errorText(R.string.lg_generic_domain_denied),
+            code = "E_DOMAIN"
+        )
+    }
+
+    /** URL 的主机（解析失败 / 相对地址返回 null） */
+    private fun hostOf(raw: String): String? =
+        runCatching { java.net.URI(raw.trim()).host }.getOrNull()?.takeIf { it.isNotBlank() }
 
     // ======================= 单次提交（发请求 → 判定 → 抓凭证 → 双写） =======================
 
@@ -307,13 +361,33 @@ object PluginGenericLogin {
     ): Outcome {
         if (url.isBlank()) return Outcome(false, errorText(R.string.lg_generic_login_unsupported))
         val spec = plugin.login ?: return Outcome(false, errorText(R.string.lg_generic_login_failed))
+        // 登录接口的域名必须是插件声明过的（明文密码只允许发到 request: 白名单内的域）
+        denyHost(plugin, url)?.let { return it }
         val fields = render(template, vars).toMutableMap()
         // 验证码键可能不在 body 模板里（有的平台把它拼在 URL 上，这里统一放进请求体）
         if (captchaField.isNotBlank() && captcha.isNotBlank()) fields[captchaField] = captcha
 
-        val res = execute(url, method, contentType, fields, headers, uaOf(plugin, spec))
+        // ★ 登录请求禁用 GET/HEAD：字段（密码 / 短信码）会被拼进 URL，进而落进诊断日志、代理日志、
+        //   服务端访问日志。清单里写了 GET 就归一成 POST（body 模板照旧按 contentType 编码），
+        //   并记一条 warn 方便排查「为什么这个插件突然登不上」。
+        val safeMethod = if (method.uppercase() in GET_LIKE_METHODS) "POST" else method
+        if (safeMethod != method) {
+            DiagnosticLog.warn(
+                "plugin_login",
+                "method_normalized",
+                "plugin=${plugin.id} from=${method.uppercase()} to=$safeMethod"
+            )
+        }
+
+        val res = execute(url, safeMethod, contentType, fields, headers, uaOf(plugin, spec))
         if (res.error != null) {
-            DiagnosticLog.error("plugin_login", "request_failed", code = plugin.id, summary = res.error)
+            // 异常信息里可能带完整 URL（GET 场景会含查询串里的密码）：过一遍脱敏再落日志
+            DiagnosticLog.error(
+                "plugin_login",
+                "request_failed",
+                code = plugin.id,
+                summary = LogRedactor.line(res.error)
+            )
             return Outcome(false, errorText(R.string.lg_generic_network_error))
         }
         if (res.status !in 200..299) return Outcome(false, errorText(R.string.lg_generic_login_failed))
@@ -322,7 +396,7 @@ object PluginGenericLogin {
         }
 
         // CookieManager 只能在主线程用（后台线程没有 Looper）
-        val cookie = withContext(Dispatchers.Main) { harvestCookies(spec, res.setCookie) }
+        val cookie = withContext(Dispatchers.Main) { harvestCookies(plugin, spec, res.setCookie) }
         val extra = extractExtra(res.text, spec)
         if (cookie.isBlank() && extra.length() == 0) {
             // 接口说成功但一个凭证都没拿到：不报成功，否则插件侧仍是「未登录」的假状态
@@ -344,11 +418,16 @@ object PluginGenericLogin {
      *
      * ★ 复用「当前生效账号」的主键：同一插件重复登录只更新那一行，不会每次堆出一个新账号
      *   （原版账号页的「日常重登」就是这个语义；插件侧多账号仍由 [PluginAccounts] 自己维护）。
+     *
+     * ★ [extra] 传 `null` 表示「没有新凭证，只换 Cookie」：此时沿用该账号已有的 extra
+     *   （手动填 Cookie 的入口就是这样——不能把令牌型平台上次登录拿到的 token 抹掉）。
      */
-    private suspend fun persist(context: Context, plugin: PluginManifest, cookie: String, extra: JSONObject) {
+    private suspend fun persist(context: Context, plugin: PluginManifest, cookie: String, extra: JSONObject?) {
         val label = AppStrings.get(R.string.lg_generic_account_label_for, plugin.name).ifBlank { plugin.name }
         val existing = PluginAccounts.active(context, plugin.id)
         val id = existing?.id ?: UUID.randomUUID().toString()
+        val effectiveExtra = extra
+            ?: runCatching { JSONObject(existing?.extra.orEmpty()) }.getOrDefault(JSONObject())
         PluginAccounts.upsert(
             context,
             plugin.id,
@@ -356,11 +435,11 @@ object PluginGenericLogin {
                 id = id,
                 label = label,
                 cookie = cookie,
-                extra = if (extra.length() == 0) "" else extra.toString()
+                extra = if (effectiveExtra.length() == 0) "" else effectiveExtra.toString()
             )
         )
         PluginAccounts.setActive(context, plugin.id, id)
-        writeOriginalAccount(context, plugin.id, cookie, extra)
+        writeOriginalAccount(context, plugin.id, cookie, effectiveExtra)
     }
 
     /**

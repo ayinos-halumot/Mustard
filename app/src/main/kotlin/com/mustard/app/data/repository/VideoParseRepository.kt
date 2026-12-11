@@ -31,6 +31,7 @@ import com.mustard.app.data.network.video.VideoParseException
 import com.mustard.app.data.network.video.VideoParseResult
 import com.mustard.app.data.network.video.VideoParsers
 import com.mustard.app.data.network.video.VideoPlatform
+import com.mustard.app.plugin.PluginHostContract
 import com.mustard.app.plugin.PluginManifest
 import com.mustard.app.plugin.PluginVideoParser
 import com.mustard.app.util.AppStrings
@@ -229,6 +230,15 @@ class VideoParseRepository internal constructor(
                         VideoParseErrorKind.UNSUPPORTED,
                         raw.ifBlank { "插件「$name」不支持这类链接" }
                     )
+
+                    // 宿主缺能力（新插件 + 老宿主）：既不是用户的问题也不是插件写错，提示去更新应用
+                    "E_UNSUPPORTED_HOST", "UNSUPPORTED_HOST" -> {
+                        val text = (
+                            PluginHostContract.readableError("E_UNSUPPORTED_HOST")
+                                ?: "该插件需要更新版本的应用"
+                            ) + noteOf(raw)
+                        VideoParseException(VideoParseErrorKind.UNSUPPORTED, text, userText = text)
+                    }
 
                     else -> VideoParseException(
                         VideoParseErrorKind.UNKNOWN,
