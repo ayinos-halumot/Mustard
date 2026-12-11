@@ -178,7 +178,20 @@ object PluginStore {
     fun uninstall(id: String): Boolean {
         val base = root ?: return false
         cache.remove(id)
+        // 来源记录跟着插件走：重装后来源重新判定，避免旧来源「继承」给新包
+        appContext?.let { PluginOrigin.forget(it, id) }
         return File(base, id).deleteRecursively()
+    }
+
+    /**
+     * 记录「这个插件是从哪个 index.json 装来的」——自带登录页的来源白名单要用（见 [PluginOrigin]）。
+     *
+     * 安装入口有好几个（来源库 / 文件选择器 / assets 内置包），但只有来源库那条路知道 index.json 地址，
+     * 所以由 [PluginRepo.install] 在安装成功后调进来；没有 context（尚未 [init]）时什么也不做。
+     */
+    internal fun recordOrigin(pluginId: String, sourceUrl: String) {
+        val ctx = appContext ?: return
+        PluginOrigin.record(ctx, pluginId, sourceUrl)
     }
 
     // ---------------- 已装插件的自定义顺序（拖拽排序） ----------------

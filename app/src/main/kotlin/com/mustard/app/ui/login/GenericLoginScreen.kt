@@ -27,41 +27,47 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,19 +116,21 @@ private const val SMS_RESEND_COOLDOWN_SEC = 60
 /** 网页登录自动检测的轮询间隔（毫秒）：与 `WebLoginAutoDetect` 同一口径 */
 private const val WEB_AUTO_DETECT_POLL_MS = 2_000L
 
-/** 通用登录页的四个入口 */
-private enum class LoginTab { ACCOUNT, SMS, WEB, COOKIE }
+/** 表单里可切换的两种登录方式（网页登录与手动填 Cookie 已改成按钮 / 底部小字入口，不再是 tab） */
+private enum class LoginTab { ACCOUNT, SMS, WEB }
 
 /**
  * **插件通用登录页**：所有插件共用的默认登录页，仿 [XunleiLoginScreen] 的骨架，但不认识任何具体平台。
  *
- * 结构（全部由 `plugin.json` 的 `login` 配置驱动，见 [PluginManifest.LoginSpec]）：
- * - 顶部标题：配置的 `login.title`，留空则「插件名 + 登录」
- * - Tab：账号登录 / 短信登录 / 网页登录 / 手动填 Cookie —— **按配置显隐**
- *   （账号 tab 需 `login.api`、短信 tab 需 `login.sms.api`、网页 tab 需 `login.web.url` 或老的 `login.url`、
- *   手动填 Cookie 恒定显示，是所有平台最后的兜底）
- * - 表单标题固定「账号登录」，副标题 / 按钮 / 错误提示里**不出现任何平台名**：平台名只出现在顶部标题里
- * - 底部：只有当插件声明了 `login.helpUrl` 才显示「前往设置」
+ * 版式（全部由 `plugin.json` 的 `login` 配置驱动，见 [PluginManifest.LoginSpec]，与参考登录页对齐）：
+ * - 顶部标题：配置的 `login.title`，留空则「插件名 + 登录」；平台名只出现在这里
+ * - 分段控件：账号密码 / 短信登录两段，**按配置显隐**
+ *   （账号段需 `login.api`、短信段需 `login.sms.api`；两段都不存在时整条隐藏）
+ * - 表单：标题 + 灰色说明 + 输入框 + 整宽按钮，副标题 / 按钮 / 错误提示里**不出现任何平台名**
+ * - 分隔线下面：整宽 outlined「网页登录」按钮（进入应用内 WebView，保留「保存」与自动检测）
+ * - 底部小字入口：「手动填 Cookie」（弹对话框，所有平台最后的兜底）；
+ *   只有插件声明了 `login.helpUrl` 才多一个「前往设置」
+ * - 横屏 / 平板：表单居中限宽 480dp，不拉成超宽表单
  *
  * 沿用迅雷页的实现方式：短信倒计时、密码显示切换、错误统一走全局 Snackbar、
  * 验证码（这里按配置是图形验证码字段 + 刷新）失败不清空已填内容。
@@ -140,7 +148,7 @@ private enum class LoginTab { ACCOUNT, SMS, WEB, COOKIE }
  * @param onWebProbe  抓当前网页登录态的 Cookie（宿主实现，主线程调用）
  * @param onWebSave   落库网页登录的凭证：Cookie + 页面 JS 取到的额外令牌
  * @param onCaptchaRefresh 取一张图形验证码（返回图片地址 / data URI / 文本验证码）
- * @param webEntryAllowed 网页登录地址的主机是否在插件的 `request:` 白名单里；false 时不显示网页登录 tab
+ * @param webEntryAllowed 网页登录地址的主机是否在插件的 `request:` 白名单里；false 时不显示「网页登录」按钮
  *   （防止插件把 `login.web.url` 指向任意站点、再用 `web.extract` 把页面内容当凭证取走）
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -164,22 +172,28 @@ fun GenericLoginScreen(
     val context = LocalContext.current
     val snackbarHostState = rememberGlobalSnackbarHostState()
 
-    // 本页出现的 tab（顺序固定：账号 → 短信 → 网页 → Cookie）
-    val tabs = remember(spec, webEntryAllowed) {
+    // 分段控件里出现的段（顺序固定：账号密码 → 短信登录）：能力不存在就不出现，两段都没有时整条隐藏
+    val modes = remember(spec) {
         buildList {
             if (spec.supportsAccount) add(LoginTab.ACCOUNT)
             if (spec.supportsSms) add(LoginTab.SMS)
-            // 网页登录还要通过域名白名单：地址不是插件自己声明的域时，整页不出现这个入口
-            if (spec.supportsWeb && webEntryAllowed) add(LoginTab.WEB)
-            add(LoginTab.COOKIE)
         }
     }
-    var tab by rememberSaveable { mutableStateOf(tabs.first()) }
-    // ★ 从 saved state 恢复出来的 tab 可能已不在 tabs 里（例如插件更新后网页入口被域名白名单挡掉）：
-    //   按第一个可用 tab 渲染，否则会绕过白名单把 `login.web.url` 直接打开。
-    val activeTab = if (tab in tabs) tab else tabs.first()
-    LaunchedEffect(activeTab, tabs) {
-        if (tab != activeTab) tab = activeTab
+    // 网页登录入口还要通过域名白名单：地址不是插件自己声明的域时，整块不出现这个入口
+    val webAvailable = spec.supportsWeb && webEntryAllowed
+
+    var mode by rememberSaveable { mutableStateOf(modes.firstOrNull() ?: LoginTab.ACCOUNT) }
+    // 网页登录是页面内的另一屏（整块 WebView）：点按钮进去，返回键 / 左上角箭头回到表单
+    var webMode by rememberSaveable { mutableStateOf(false) }
+    // ★ 从 saved state 恢复出来的 mode 可能已不在 modes 里（例如插件更新后短信能力被移除）：
+    //   按第一个可用段渲染，不要渲染一段插件根本没声明能力的表单。
+    val activeTab = when {
+        webMode && webAvailable -> LoginTab.WEB
+        mode in modes -> mode
+        else -> modes.firstOrNull() ?: LoginTab.ACCOUNT
+    }
+    LaunchedEffect(activeTab, modes) {
+        if (activeTab != LoginTab.WEB && mode != activeTab) mode = activeTab
     }
 
     var account by rememberSaveable { mutableStateOf("") }
@@ -200,6 +214,8 @@ fun GenericLoginScreen(
 
     // 同上：Cookie 明文同样不进 Bundle，只用内存态
     var cookieInput by remember { mutableStateOf("") }
+    // 「手动填 Cookie」对话框（原来是顶部 tab，现在由底部小字入口打开）
+    var cookieDialog by rememberSaveable { mutableStateOf(false) }
     // 登录/保存统一在途标记：在途时禁用所有提交按钮，避免重复发请求、重复写库
     var busy by remember { mutableStateOf(false) }
     var webSaving by remember { mutableStateOf(false) }
@@ -226,7 +242,7 @@ fun GenericLoginScreen(
     }
 
     /** 统一的「跑一次登录动作」：错误走全局 Snackbar（与迅雷页一致），成功则关页 */
-    fun submit(action: suspend () -> String?) {
+    fun submit(onSuccess: (() -> Unit)? = null, action: suspend () -> String?) {
         if (busy) return
         busy = true
         scope.launch {
@@ -238,6 +254,7 @@ fun GenericLoginScreen(
             if (message == null) {
                 SnackbarController.show(AppStrings.get(R.string.lg_login_success))
                 onSaved()
+                onSuccess?.invoke()
             } else if (message.isNotBlank()) {
                 SnackbarController.show(message)
             }
@@ -285,8 +302,8 @@ fun GenericLoginScreen(
      * 页面加载完成后轮询 Cookie，配置的判定条件（`web.successUrl` / `web.requiredCookies`）全部满足
      * 就把 Cookie + 页面令牌落库并关页；没满足或落库失败**不关页面**，用户可继续操作或点右上角「保存」重试。
      */
-    LaunchedEffect(tab, webReady) {
-        if (tab != LoginTab.WEB || !webReady) return@LaunchedEffect
+    LaunchedEffect(activeTab, webReady) {
+        if (activeTab != LoginTab.WEB || !webReady) return@LaunchedEffect
         while (!webAutoSaved) {
             delay(WEB_AUTO_DETECT_POLL_MS)
             if (webSaving) continue
@@ -310,11 +327,11 @@ fun GenericLoginScreen(
     }
 
     /**
-     * 离开网页登录 tab 就把自动检测的基准清掉：
-     * 切回其它 tab 时 WebView 会被销毁，再回来是新页面，旧的「登录前快照」已经失效。
+     * 离开网页登录返回表单就把自动检测的基准清掉：
+     * 回到表单时 WebView 会被销毁，再进去是新页面，旧的「登录前快照」已经失效。
      */
-    LaunchedEffect(tab) {
-        if (tab != LoginTab.WEB) {
+    LaunchedEffect(activeTab) {
+        if (activeTab != LoginTab.WEB) {
             webReady = false
             webInitialCookie = ""
             webInitialUrl = ""
@@ -322,7 +339,8 @@ fun GenericLoginScreen(
         }
     }
 
-    BackHandler { onBack() }
+    // 网页登录屏里的返回先回表单（原来靠切 tab 回去）；表单里的返回语义不变，直接关页
+    BackHandler { if (webMode && webAvailable) webMode = false else onBack() }
 
     val title = spec.title.ifBlank { stringResource(R.string.lg_generic_title, pluginName) }
 
@@ -332,7 +350,8 @@ fun GenericLoginScreen(
             TopAppBar(
                 title = { Text(title, style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    // 网页登录屏里左上角箭头回表单（原来靠切 tab 回去），表单里仍是关页
+                    IconButton(onClick = { if (webMode && webAvailable) webMode = false else onBack() }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.lg_back)
@@ -380,209 +399,10 @@ fun GenericLoginScreen(
         }
     ) { innerPadding ->
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
-            if (tabs.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    tabs.forEach { item ->
-                        FilterChip(
-                            selected = tab == item,
-                            onClick = { tab = item },
-                            label = { Text(tabLabel(item)) }
-                        )
-                    }
-                }
-            }
-
-            // 内容区占满剩余高度（网页登录要整块给 WebView，其余 tab 内部各自滚动）
-            Box(Modifier.weight(1f)) {
-                when (activeTab) {
-                    LoginTab.ACCOUNT -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        SectionHeader(
-                            title = stringResource(R.string.lg_generic_account_title),
-                            subtitle = stringResource(R.string.lg_generic_account_hint)
-                        )
-                        OutlinedTextField(
-                            value = account,
-                            onValueChange = { account = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = {
-                                Text(
-                                    spec.accountLabel.ifBlank {
-                                        stringResource(R.string.lg_generic_account_label)
-                                    }
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.large
-                        )
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.lg_password)) },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff
-                                        else Icons.Outlined.Visibility,
-                                        contentDescription = if (passwordVisible) {
-                                            stringResource(R.string.lg_hide_password)
-                                        } else {
-                                            stringResource(R.string.lg_show_password)
-                                        }
-                                    )
-                                }
-                            },
-                            visualTransformation = if (passwordVisible) VisualTransformation.None
-                            else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = if (passwordVisible) KeyboardType.Text else KeyboardType.Password
-                            ),
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.large
-                        )
-                        if (spec.supportsCaptcha) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = captchaCode,
-                                    onValueChange = { captchaCode = it },
-                                    modifier = Modifier.weight(1f),
-                                    label = { Text(stringResource(R.string.lg_generic_captcha)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Shield, contentDescription = null) },
-                                    singleLine = true,
-                                    shape = MaterialTheme.shapes.large
-                                )
-                                CaptchaPreview(value = captchaImage, loading = captchaLoading) { refreshCaptcha() }
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                submit { onPasswordLogin(account.trim(), password, captchaCode.trim()) }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            enabled = !busy && account.isNotBlank() && password.isNotBlank()
-                        ) {
-                            if (busy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Text(stringResource(R.string.lg_login))
-                            }
-                        }
-                    }
-
-                    LoginTab.SMS -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        SectionHeader(
-                            title = stringResource(R.string.lg_generic_sms_title),
-                            subtitle = if (smsSent) {
-                                stringResource(R.string.lg_generic_sms_sent_to, phone)
-                            } else {
-                                stringResource(R.string.lg_generic_sms_hint)
-                            }
-                        )
-                        OutlinedTextField(
-                            value = phone,
-                            onValueChange = { phone = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.lg_phone)) },
-                            leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.large
-                        )
-                        // 验证码框只在发送成功后出现：没发短信就填不了，少一个「点了没反应」的困惑
-                        if (smsSent) {
-                            OutlinedTextField(
-                                value = smsCode,
-                                onValueChange = { smsCode = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.lg_sms_code)) },
-                                leadingIcon = { Icon(Icons.Outlined.Shield, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                shape = MaterialTheme.shapes.large
-                            )
-                            Button(
-                                onClick = { submit { onSmsLogin(phone.trim(), smsCode.trim()) } },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                enabled = !busy && smsCode.isNotBlank()
-                            ) {
-                                if (busy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Text(stringResource(R.string.lg_verify_and_login))
-                                }
-                            }
-                        }
-                        SmsSendButton(
-                            sent = smsSent,
-                            sending = smsSending,
-                            cooldown = cooldown,
-                            enabled = phone.isNotBlank(),
-                            onSend = {
-                                if (!smsSending) {
-                                    smsSending = true
-                                    scope.launch {
-                                        // 异常按「失败」处理（null 专指成功，见 submit 同名注释）
-                                        val message = runCatching { onSmsSend(phone.trim()) }
-                                            .fold(
-                                                onSuccess = { it },
-                                                onFailure = {
-                                                    AppStrings.get(R.string.lg_generic_network_error)
-                                                }
-                                            )
-                                        smsSending = false
-                                        if (message == null) {
-                                            smsSent = true
-                                            cooldownUntil =
-                                                System.currentTimeMillis() + SMS_RESEND_COOLDOWN_SEC * 1000L
-                                            SnackbarController.show(
-                                                AppStrings.get(R.string.lg_generic_sms_sent_to, phone)
-                                            )
-                                        } else if (message.isNotBlank()) {
-                                            SnackbarController.show(message)
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                        Text(
-                            text = stringResource(R.string.lg_generic_sms_note),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                        )
-                    }
-
-                    LoginTab.WEB -> WebLoginContent(
+            if (activeTab == LoginTab.WEB) {
+                // 网页登录：整块给 WebView（页面按设备宽度铺开，不吃表单的限宽）
+                Box(Modifier.weight(1f)) {
+                    WebLoginContent(
                         url = spec.webEntry,
                         userAgent = userAgent,
                         onReady = { webView = it },
@@ -596,82 +416,356 @@ fun GenericLoginScreen(
                         },
                         modifier = Modifier.fillMaxSize()
                     )
-
-                    LoginTab.COOKIE -> Column(
+                }
+            } else {
+                // 表单区：横屏 / 平板（如 1920×1080）居中限宽 480dp，竖屏自然铺满
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .widthIn(max = 480.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        SectionHeader(
-                            title = stringResource(R.string.lg_generic_cookie_title),
-                            subtitle = stringResource(R.string.lg_generic_cookie_hint)
-                        )
-                        OutlinedTextField(
-                            value = cookieInput,
-                            onValueChange = { cookieInput = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text(stringResource(R.string.lg_paste_cookie_hint)) },
-                            leadingIcon = { Icon(Icons.Outlined.ContentPaste, contentDescription = null) },
-                            minLines = 5,
-                            maxLines = 10,
-                            shape = MaterialTheme.shapes.large
-                        )
-                        Button(
-                            onClick = { submit { onSaveCookie(cookieInput.trim()) } },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            enabled = !busy && cookieInput.isNotBlank()
-                        ) {
-                            if (busy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
+                        // 分段控件：账号密码 / 短信登录（参考图的两段式）；两段都没有时整条隐藏
+                        if (modes.isNotEmpty()) {
+                            LoginModeSelector(
+                                modes = modes,
+                                selected = activeTab,
+                                onSelect = { mode = it }
+                            )
+
+                            if (activeTab == LoginTab.SMS) {
+                                SectionHeader(
+                                    title = stringResource(R.string.lg_generic_sms_title),
+                                    subtitle = if (smsSent) {
+                                        stringResource(R.string.lg_generic_sms_sent_to, phone)
+                                    } else {
+                                        stringResource(R.string.lg_generic_sms_hint)
+                                    }
                                 )
+                                OutlinedTextField(
+                                    value = phone,
+                                    onValueChange = { phone = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text(stringResource(R.string.lg_phone)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.large
+                                )
+                                // 发送按钮紧跟手机号（参考图顺序）：未输入手机号时禁用
+                                SmsSendButton(
+                                    sent = smsSent,
+                                    sending = smsSending,
+                                    cooldown = cooldown,
+                                    enabled = phone.isNotBlank(),
+                                    onSend = {
+                                        if (!smsSending) {
+                                            smsSending = true
+                                            scope.launch {
+                                                // 异常按「失败」处理（null 专指成功，见 submit 同名注释）
+                                                val message = runCatching { onSmsSend(phone.trim()) }
+                                                    .fold(
+                                                        onSuccess = { it },
+                                                        onFailure = {
+                                                            AppStrings.get(R.string.lg_generic_network_error)
+                                                        }
+                                                    )
+                                                smsSending = false
+                                                if (message == null) {
+                                                    smsSent = true
+                                                    cooldownUntil = System.currentTimeMillis() +
+                                                        SMS_RESEND_COOLDOWN_SEC * 1000L
+                                                    SnackbarController.show(
+                                                        AppStrings.get(R.string.lg_generic_sms_sent_to, phone)
+                                                    )
+                                                } else if (message.isNotBlank()) {
+                                                    SnackbarController.show(message)
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                                Text(
+                                    text = stringResource(R.string.lg_generic_sms_note),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                )
+                                // 验证码框只在发送成功后出现：没发短信就填不了，少一个「点了没反应」的困惑
+                                if (smsSent) {
+                                    OutlinedTextField(
+                                        value = smsCode,
+                                        onValueChange = { smsCode = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text(stringResource(R.string.lg_sms_code)) },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.Shield, contentDescription = null)
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        shape = MaterialTheme.shapes.large
+                                    )
+                                    Button(
+                                        onClick = { submit { onSmsLogin(phone.trim(), smsCode.trim()) } },
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        enabled = !busy && smsCode.isNotBlank()
+                                    ) {
+                                        if (busy) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Text(stringResource(R.string.lg_verify_and_login))
+                                        }
+                                    }
+                                }
                             } else {
-                                Text(stringResource(R.string.lg_save))
+                                SectionHeader(
+                                    title = stringResource(R.string.lg_generic_account_title),
+                                    subtitle = stringResource(R.string.lg_generic_account_hint)
+                                )
+                                OutlinedTextField(
+                                    value = account,
+                                    onValueChange = { account = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = {
+                                        Text(
+                                            spec.accountLabel.ifBlank {
+                                                stringResource(R.string.lg_phone_or_email)
+                                            }
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.large
+                                )
+                                OutlinedTextField(
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text(stringResource(R.string.lg_password)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                                    trailingIcon = {
+                                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                            Icon(
+                                                imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff
+                                                else Icons.Outlined.Visibility,
+                                                contentDescription = if (passwordVisible) {
+                                                    stringResource(R.string.lg_hide_password)
+                                                } else {
+                                                    stringResource(R.string.lg_show_password)
+                                                }
+                                            )
+                                        }
+                                    },
+                                    visualTransformation = if (passwordVisible) VisualTransformation.None
+                                    else PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = if (passwordVisible) KeyboardType.Text
+                                        else KeyboardType.Password
+                                    ),
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.large
+                                )
+                                if (spec.supportsCaptcha) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = captchaCode,
+                                            onValueChange = { captchaCode = it },
+                                            modifier = Modifier.weight(1f),
+                                            label = { Text(stringResource(R.string.lg_generic_captcha)) },
+                                            leadingIcon = {
+                                                Icon(Icons.Outlined.Shield, contentDescription = null)
+                                            },
+                                            singleLine = true,
+                                            shape = MaterialTheme.shapes.large
+                                        )
+                                        CaptchaPreview(value = captchaImage, loading = captchaLoading) {
+                                            refreshCaptcha()
+                                        }
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        submit {
+                                            onPasswordLogin(account.trim(), password, captchaCode.trim())
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    enabled = !busy && account.isNotBlank() && password.isNotBlank()
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Text(stringResource(R.string.lg_login))
+                                    }
+                                }
+                            }
+                        }
+
+                        // 分隔线下面：整宽 outlined「网页登录」按钮（参考图位置），点了进入应用内 WebView
+                        if (webAvailable) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            OutlinedButton(
+                                onClick = { webMode = true },
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Language,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.lg_generic_web_entry))
+                            }
+                            Text(
+                                text = stringResource(R.string.lg_generic_web_note),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            )
+                        }
+
+                        // 底部小字入口：手动填 Cookie 恒定显示（所有平台最后的兜底）；
+                        // 「前往设置」只有插件声明了 helpUrl 才出现，避免点了没反应的空入口
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { cookieDialog = true }) {
+                                Text(
+                                    text = stringResource(R.string.lg_generic_tab_cookie),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (spec.helpUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(spec.helpUrl))
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.lg_generic_help),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
 
-            // 只有配置了 helpUrl 才出现「前往设置」——没配的平台不显示，避免点了没反应的空入口
-            if (spec.helpUrl.isNotBlank() && activeTab != LoginTab.WEB) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                TextButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.helpUrl)))
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(vertical = 4.dp)
-                ) {
+    // 手动填 Cookie：底部小字入口打开的对话框（原来是顶部 tab，表单内容一致）
+    if (cookieDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) cookieDialog = false },
+            title = { Text(stringResource(R.string.lg_generic_cookie_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = stringResource(R.string.lg_generic_help),
+                        text = stringResource(R.string.lg_generic_cookie_hint),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = cookieInput,
+                        onValueChange = { cookieInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(stringResource(R.string.lg_paste_cookie_hint)) },
+                        leadingIcon = { Icon(Icons.Outlined.ContentPaste, contentDescription = null) },
+                        minLines = 4,
+                        maxLines = 8,
+                        shape = MaterialTheme.shapes.large
                     )
                 }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        // 落库成功才关框；失败留在框里可以直接改 Cookie 重试
+                        submit(onSuccess = { cookieDialog = false }) {
+                            onSaveCookie(cookieInput.trim())
+                        }
+                    },
+                    enabled = !busy && cookieInput.isNotBlank()
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(stringResource(R.string.lg_save))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { cookieDialog = false }, enabled = !busy) {
+                    Text(stringResource(R.string.lg_cancel))
+                }
             }
-        }
+        )
     }
 }
 
 // ======================= 子组件 =======================
 
-/** tab 文案 */
+/**
+ * 分段控件的段文案（账号密码 / 短信登录）。
+ * 只有插件声明的能力才出现对应段，两段都不存在时整条不画（调用方判断）。
+ */
 @Composable
-private fun tabLabel(tab: LoginTab): String = stringResource(
+private fun segmentLabel(tab: LoginTab): String = stringResource(
     when (tab) {
-        LoginTab.ACCOUNT -> R.string.lg_generic_tab_account
-        LoginTab.SMS -> R.string.lg_generic_tab_sms
+        LoginTab.ACCOUNT -> R.string.lg_generic_seg_account
+        LoginTab.SMS -> R.string.lg_generic_seg_sms
         LoginTab.WEB -> R.string.lg_generic_tab_web
-        LoginTab.COOKIE -> R.string.lg_generic_tab_cookie
     }
 )
+
+/**
+ * 两段式分段控件（参考登录页的「账号密码 | ✓ 短信登录」形态）：
+ * 选中段由 SegmentedButton 自带勾；传几段就画几段，只有一段时就是整宽圆角按钮。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LoginModeSelector(
+    modes: List<LoginTab>,
+    selected: LoginTab,
+    onSelect: (LoginTab) -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        modes.forEachIndexed { index, item ->
+            SegmentedButton(
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                onClick = { onSelect(item) },
+                selected = item == selected
+            ) { Text(segmentLabel(item)) }
+        }
+    }
+}
 
 /** 表单标题 + 副标题（副标题里不出现平台名，平台名只在顶部标题） */
 @Composable

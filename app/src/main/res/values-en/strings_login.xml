@@ -204,8 +204,12 @@
     <string name="lg_generic_tab_web">Web</string>
     <string name="lg_generic_tab_cookie">Paste cookie</string>
 
+    <!-- Segmented control: two segments (account / SMS); a segment is hidden when the capability is absent -->
+    <string name="lg_generic_seg_account">Account</string>
+    <string name="lg_generic_seg_sms">SMS</string>
+
     <!-- Account sign-in -->
-    <string name="lg_generic_account_title">Account sign-in</string>
+    <string name="lg_generic_account_title">Sign in with your account</string>
     <string name="lg_generic_account_hint">Enter your account and password to sign in. The session is stored on this device</string>
     <string name="lg_generic_account_label">Account</string>
     <string name="lg_generic_captcha">Verification code</string>
@@ -213,13 +217,16 @@
 
     <!-- SMS sign-in -->
     <string name="lg_generic_sms_title">SMS code sign-in</string>
-    <string name="lg_generic_sms_hint">Enter your phone number and the code you receive — no password needed</string>
+    <string name="lg_generic_sms_hint">No password needed: enter your phone number and use the code you receive</string>
     <string name="lg_generic_sms_sent_to">Code sent to %1$s</string>
-    <string name="lg_generic_sms_note">The code is sent by the service over SMS; unregistered numbers follow the service\'s own flow</string>
+    <string name="lg_generic_sms_note">You send the SMS yourself, then enter the code it contains to sign in</string>
     <string name="lg_generic_sms_failed">Could not send the code. Please try again later</string>
+    <string name="lg_generic_sms_code_invalid">The code is wrong or expired. Please request a new one</string>
 
     <!-- Web sign-in -->
     <string name="lg_generic_web_title">Web sign-in</string>
+    <string name="lg_generic_web_entry">Web sign-in (QR code / captcha)</string>
+    <string name="lg_generic_web_note">Open web sign-in in the app; the session is saved automatically</string>
     <string name="lg_generic_web_hint">Sign in on the page below (QR code and captcha are handled there). It is saved automatically once you are signed in</string>
 
     <!-- Manual cookie -->

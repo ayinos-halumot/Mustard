@@ -3,19 +3,25 @@ package com.mustard.app.plugin
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import com.mustard.app.R
 import com.mustard.app.ui.login.GenericLoginScreen
 import com.mustard.app.ui.theme.ComposeEmptyActivityTheme
 import com.mustard.app.ui.theme.LocaleController
+import com.mustard.app.util.AppStrings
 
 /**
- * 插件登录宿主：**所有插件统一走配置驱动的通用登录页** [GenericLoginScreen]。
+ * 插件登录宿主：**所有插件登录的唯一入口**，按清单决定打开哪个登录页。
  *
- * 分发规则只有一条：插件清单里声明了 `login` 就打开通用页，没有则退回通用 WebView 兜底页
+ * 分发规则：清单里声明了 `login` 就打开登录页 ——
+ * `login.mode = "page"` 且来源是 Mustard 官方库时交给 [PluginLoginWebActivity]（插件自带 `login.html`），
+ * 其余（含 mode 为 `page` 但来源不允许 / 页面没配好）一律走配置驱动的通用页 [GenericLoginScreen]；
+ * 没有 `login` 则退回通用 WebView 兜底页
  * （[PluginLoginActivity]，保持旧行为，不会出现「点了登录什么都没发生」）。
  *
  * ★ 2026-12 起**取消了按插件 id 分发到原版专用登录页**：
@@ -65,6 +71,29 @@ class PluginLoginHostActivity : ComponentActivity() {
             )
             finish()
             return
+        }
+
+        // 自带登录页（login.mode = "page"）：交给 [PluginLoginWebActivity]，但**只放行官方库来源**。
+        // 第三方来源 / 页面没配好时只提示，不关闭本页 —— 继续往下渲染默认登录页，用户照样能登录。
+        if (spec.mode == PluginLoginMode.PAGE) {
+            when (PluginLoginPage.access(this, plugin)) {
+                PluginLoginPage.Access.OK -> {
+                    startActivity(
+                        Intent(this, PluginLoginWebActivity::class.java)
+                            .putExtra(PluginLoginWebActivity.EXTRA_PLUGIN_ID, pluginId)
+                    )
+                    finish()
+                    return
+                }
+
+                PluginLoginPage.Access.SOURCE_DENIED ->
+                    Toast.makeText(this, AppStrings.get(R.string.lg_page_source_denied), Toast.LENGTH_LONG).show()
+
+                PluginLoginPage.Access.PAGE_MISSING ->
+                    Toast.makeText(this, AppStrings.get(R.string.lg_page_missing), Toast.LENGTH_LONG).show()
+
+                PluginLoginPage.Access.NOT_PAGE -> Unit
+            }
         }
 
         setContent {

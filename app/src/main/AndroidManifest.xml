@@ -405,6 +405,15 @@
             android:exported="false"
             android:label="插件登录"
             android:theme="@style/Theme.ComposeEmptyActivity" />
+        <!-- 插件自带登录页：加载插件包内的 login.html（login.mode="page"），只对官方库来源开放。
+             只由 PluginLoginHostActivity 在应用内拉起，exported=false。
+             configChanges 吃掉会重建 Activity 的变化：登录页里有输入框，重建等于用户白填一遍。 -->
+        <activity
+            android:name=".plugin.PluginLoginWebActivity"
+            android:exported="false"
+            android:label="插件登录"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.ComposeEmptyActivity" />
         <activity
             android:name=".ui.plugin.PluginManagerActivity"
             android:exported="false"

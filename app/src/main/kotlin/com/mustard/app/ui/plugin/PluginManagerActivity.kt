@@ -295,7 +295,10 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     onInstall = { entry ->
                         scope.launch {
                             busy = true
-                            val r = withContext(Dispatchers.IO) { PluginRepo.install(entry) }
+                            // 传入口来源：装完会记录「这个插件来自哪个库」，自带登录页只对官方库放开
+                            val r = withContext(Dispatchers.IO) {
+                                PluginRepo.install(entry, detailUrl ?: PluginRepo.DEFAULT_INDEX)
+                            }
                             busy = false
                             r.onSuccess {
                                 val warn = PluginRepo.lastWarning

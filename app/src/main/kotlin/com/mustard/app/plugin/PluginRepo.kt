@@ -100,10 +100,13 @@ object PluginRepo {
     /**
      * 安装：先按索引地址下载并校验 sha256；不符就换镜像重下；
      * 两个地址都对不上（多为 CDN 缓存了旧 index）时**仍然安装**，只给提示。
+     *
+     * @param indexUrl 这个条目来自哪个 index.json（默认官方库）。安装成功后会记进 [PluginOrigin]，
+     *   供「插件自带登录页」判定来源 —— 来源库列表里的每个地址都会传自己的 URL。
      */
-    fun install(entry: Entry): Result<PluginManifest> = runCatching {
+    fun install(entry: Entry, indexUrl: String = DEFAULT_INDEX): Result<PluginManifest> = runCatching {
         lastWarning = ""
-        // ★ 版本闸门（索引侧）：index.json 里声明的 minApp 先挡一道，别白下载一个装不上的包。
+        // 版本闸门（索引侧）：index.json 里声明的 minApp 先挡一道，别白下载一个装不上的包。
         //   包里 plugin.json 的 minApp 由 PluginStore.install 再挡一次（两处都要，索引可能过期）。
         val hostVer = PluginStore.hostVersion()
         if (hostVer.isNotBlank()) {
@@ -114,19 +117,25 @@ object PluginRepo {
         val candidates = listOfNotNull(entry.url, mirrorOf(entry.url)).distinct()
         require(candidates.isNotEmpty()) { "没有可用的下载地址" }
 
+        /** 装完顺手记来源：来源库地址是「自带登录页」白名单的唯一依据 */
+        fun installed(manifest: PluginManifest): PluginManifest {
+            PluginStore.recordOrigin(manifest.id, indexUrl)
+            return manifest
+        }
+
         var mismatch = false
         var first: ByteArray? = null
         for (u in candidates) {
             val bytes = httpBytes(u)
             if (first == null) first = bytes
-            if (entry.sha256.isBlank()) return@runCatching PluginStore.install(bytes).getOrThrow()
+            if (entry.sha256.isBlank()) return@runCatching installed(PluginStore.install(bytes).getOrThrow())
             if (sha256(bytes).equals(entry.sha256, true)) {
-                return@runCatching PluginStore.install(bytes).getOrThrow()
+                return@runCatching installed(PluginStore.install(bytes).getOrThrow())
             }
             mismatch = true
         }
         val cached = first ?: error("没有拿到安装包")
-        val manifest = PluginStore.install(cached).getOrThrow()
+        val manifest = installed(PluginStore.install(cached).getOrThrow())
         if (mismatch) lastWarning = "索引缓存与安装包不一致（已按安装包装好，建议稍后刷新来源）"
         manifest
     }

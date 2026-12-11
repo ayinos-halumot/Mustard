@@ -254,7 +254,23 @@ object PluginRuntime {
 """
 
     /** 把插件包里的文件当作 `https://mustard.local/` 下的资源提供 */
-    private fun serveAsset(context: Context, plugin: PluginManifest, path: String): WebResourceResponse? {
+    private fun serveAsset(context: Context, plugin: PluginManifest, path: String): WebResourceResponse? =
+        servePluginFile(context, plugin, path, FACADE)
+
+    /**
+     * 同 [serveAsset]，但注入的脚本由调用方决定。
+     *
+     * ★ 插件自带登录页（[PluginLoginWebActivity]）需要「同一套供货机制、不同的门面」：
+     *   它只暴露登录页用得上的 API，并用 `mustard.loginDone` 交回结果，**不注入插件解析用的 `finish`**。
+     * ★ 注入落点与隐藏 WebView 完全一致（有 `<head>` 插在它后面，否则插在第一个 `<script` 前，且只插一次），
+     *   两条路径共用这一份实现，避免以后改一处漏一处。
+     */
+    internal fun servePluginFile(
+        context: Context,
+        plugin: PluginManifest,
+        path: String,
+        facade: String
+    ): WebResourceResponse? {
         val dir = java.io.File(java.io.File(context.filesDir, "plugins"), plugin.id)
         val file = java.io.File(dir, path.ifBlank { "ui/index.html" })
         if (!file.exists() || !file.canonicalPath.startsWith(dir.canonicalPath)) return null
@@ -271,13 +287,37 @@ object PluginRuntime {
             // ★ 只注入一次：以前先替 `<head>` 再替 `<script`，两处都会命中 ⇒ FACADE 被插两遍
             //   （靠它自己的 `if (window.mustard) return` 兜住了，但等于白跑一遍脚本）。
             val injected = if (html.contains("<head>", ignoreCase = true)) {
-                html.replaceFirst("<head>", "<head>" + FACADE, ignoreCase = true)
+                html.replaceFirst("<head>", "<head>" + facade, ignoreCase = true)
             } else {
-                html.replaceFirst("<script", FACADE + "<script")
+                html.replaceFirst("<script", facade + "<script")
             }
             injected.toByteArray()
         } else file.readBytes()
         return WebResourceResponse(mime, "utf-8", ByteArrayInputStream(bytes))
+    }
+
+    /**
+     * 插件页面的伪 URL：`https://mustard.local/<插件id>/<path>`。
+     *
+     * 登录页按这个地址加载（`<path>` = 清单里的 `login.page`，查询串由调用方自己拼）。
+     */
+    fun pageUrl(pluginId: String, path: String): String =
+        ORIGIN + pluginId + "/" + path.trimStart('/')
+
+    /**
+     * 从伪 URL 里取出「插件包内的相对路径」（不含查询串/锚点）。
+     *
+     * 运行时的供货目录是 `files/plugins/<插件id>/`，所以 URL 里的 `<插件id>/` 前缀要剥掉；
+     * 不是该插件的 URL（含跨插件路径）返回 `null` —— 调用方据此放行给真实网络。
+     */
+    fun pagePath(pluginId: String, url: String): String? {
+        val prefix = ORIGIN + pluginId + "/"
+        if (pluginId.isBlank() || !url.startsWith(prefix)) return null
+        return url.removePrefix(prefix)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim()
+            .ifBlank { null }
     }
 
     /**

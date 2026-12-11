@@ -80,7 +80,7 @@ data class PluginManifest(
      * 各 tab 的显隐规则（[com.mustard.app.ui.login.GenericLoginScreen] 依此渲染）：
      * | tab | 出现条件 |
      * |---|---|
-     * | 账号登录 | [mode] 不是 `web` / `cookie`，且 [api] 非空 |
+     * | 账号登录 | [mode] 不是 `web` / `cookie`，且 [api] 或 [steps] 非空 |
      * | 短信登录 | [mode] 是 `generic`，且 [smsApi] 非空 |
      * | 网页登录 | [mode] 不是 `cookie`，且 [webEntry] 非空 |
      * | 手动填 Cookie | 恒定显示（最后的兜底入口，不依赖任何配置） |
@@ -97,9 +97,18 @@ data class PluginManifest(
         val mode: String = PluginLoginMode.GENERIC,
         /** 顶部标题；留空 = 「插件名 + 登录」 */
         val title: String = "",
+        /**
+         * 插件自带登录页：[mode] 为 [PluginLoginMode.PAGE] 时，插件包内的 HTML 相对路径（如 `login.html`）。
+         *
+         * ★ 页面由宿主以 `https://mustard.local/<插件id>/<page>` 供货（文件取自
+         *   `files/plugins/<插件id>/`），作者用 `mustard.loginDone({ok, cookie?, extra?, message?})` 交回结果。
+         * ★ **只对「Mustard 官方库」来源的插件生效**（判定见 [PluginOrigin]）；第三方来源按「不允许」处理，
+         *   入口仍走默认登录页。留空 = 用 `login.html`。
+         */
+        val page: String = "",
         /** 账号输入框标题（如「手机号 / 邮箱」）；留空用通用文案 */
         val accountLabel: String = "",
-        /** 账号登录接口 */
+        /** 账号登录接口（单步登录）。写了 [steps] 时以 [steps] 为准，本字段只作兼容保留 */
         val api: String = "",
         val method: String = "POST",
         /** 请求体模板：值里的 `{account}` / `{password}` / `{captcha}` / `{smsCode}` 由宿主替换 */
@@ -114,8 +123,25 @@ data class PluginManifest(
         val successEquals: String? = null,
         /** 登录成功后要抓 Cookie 的域（含子域），如 `["pan.quark.cn"]` */
         val cookieDomains: List<String> = emptyList(),
-        /** 额外凭证：`{"token": "data.token"}` = 从响应 JSON 按路径取值后写进账号 extra */
+        /**
+         * 额外凭证：`{"token": "data.token"}` = 从响应 JSON 按路径取值后写进账号 extra。
+         *
+         * 值里含 `{…}` 时按模板渲染（如 `{"account": "{account}"}` / `{"token": "Bearer {token}"}`），
+         * 变量来自内置变量与 [steps] 的 [PluginLoginStep.extract]。
+         */
         val extraFrom: Map<String, String> = emptyMap(),
+        /**
+         * 多步登录（可选）：非空时按顺序执行，[api] / [method] / [body] / [success] 不再参与。
+         *
+         * 一步一个请求：每步可从自己的响应里抽变量（[PluginLoginStep.extract]）喂给后面的步骤——
+         * 后续步骤的 `api` / `body` / `headers` 里写 `{变量名}` 即可。除插件变量外还支持内置变量
+         * `{timestamp}` / `{timestampS}` / `{uuid}` / `{random16}` / `{random32}` / `{deviceId}`
+         * （见 [com.mustard.app.plugin.PluginGenericLogin]）。
+         *
+         * ★ 任一步响应里的 `Set-Cookie` 都会进 Cookie 罐（中间跳转下发登录态的平台靠这条）。
+         * ★ 各步自己写了 `success` 的按它判定；最后一步决定最终成败。
+         */
+        val steps: List<PluginLoginStep> = emptyList(),
         /** 网页登录地址；留空回落到老段 [url] */
         val webUrl: String = "",
         /** 网页登录「登录完成」的页面地址正则（可选）：当前 URL 命中即认为登录完成 */
@@ -138,6 +164,18 @@ data class PluginManifest(
         /** 短信接口的成功判定；留空沿用 [successPath] / [successEquals] */
         val smsSuccessPath: String = "",
         val smsSuccessEquals: String? = null,
+        /** 发码响应里抽出来的变量：`{变量名: 响应 JSON 路径}`，提交时用 `{变量名}` 引用 */
+        val smsExtract: Map<String, String> = emptyMap(),
+        /** 短信**提交**接口：与发码接口不同时写（迅雷 `sendsms` → `smslogin`） */
+        val smsSubmitApi: String = "",
+        /** 短信提交方法；留空沿用 [smsMethod] */
+        val smsSubmitMethod: String = "",
+        /** 短信提交请求体；留空沿用 [smsBody] */
+        val smsSubmitBody: Map<String, String> = emptyMap(),
+        /** 短信提交的请求体编码；留空沿用 [contentType] */
+        val smsSubmitContentType: String = "",
+        /** 短信提交拆成多步时写这里（如「校验验证码 → 换登录态」），非空时优先于 [smsSubmitApi] */
+        val smsSubmitSteps: List<PluginLoginStep> = emptyList(),
         // ---------------- 图形验证码（可选） ----------------
         /** 验证码接口（GET）；非空时账号表单多一个验证码输入框 */
         val captchaApi: String = "",
@@ -149,7 +187,8 @@ data class PluginManifest(
     ) {
         /** 账号登录 tab 是否出现 */
         val supportsAccount: Boolean
-            get() = mode != PluginLoginMode.WEB && mode != PluginLoginMode.COOKIE && api.isNotBlank()
+            get() = mode != PluginLoginMode.WEB && mode != PluginLoginMode.COOKIE &&
+                (api.isNotBlank() || steps.any { it.api.isNotBlank() })
 
         /** 短信登录 tab 是否出现 */
         val supportsSms: Boolean
@@ -211,6 +250,7 @@ data class PluginManifest(
                     script = l.optString("script"),
                     mode = l.optString("mode", PluginLoginMode.GENERIC).trim().lowercase(),
                     title = l.optString("title"),
+                    page = l.optString("page", "").trim(),
                     accountLabel = l.optJSONObject("account")?.optString("label").orEmpty(),
                     api = l.optString("api"),
                     method = l.optString("method", "POST").trim().uppercase().ifBlank { "POST" },
@@ -221,6 +261,7 @@ data class PluginManifest(
                     successEquals = success?.optScalarOrNull("equals"),
                     cookieDomains = l.optJSONArray("cookieDomains").toStringList(),
                     extraFrom = l.optJSONObject("extraFrom").toStringMap(),
+                    steps = parseSteps(l.optJSONArray("steps")),
                     webUrl = web?.optString("url").orEmpty(),
                     webSuccessUrl = web?.optString("successUrl").orEmpty(),
                     webRequiredCookies = web?.optJSONArray("requiredCookies").toStringList(),
@@ -231,6 +272,12 @@ data class PluginManifest(
                     smsBody = sms?.optJSONObject("body").toStringMap(),
                     smsSuccessPath = smsSuccess?.optString("path").orEmpty(),
                     smsSuccessEquals = smsSuccess?.optScalarOrNull("equals"),
+                    smsExtract = sms?.optJSONObject("extract").toStringMap(),
+                    smsSubmitApi = sms?.optString("submitApi").orEmpty(),
+                    smsSubmitMethod = sms?.optString("submitMethod", "").orEmpty().trim().uppercase(),
+                    smsSubmitBody = sms?.optJSONObject("submitBody").toStringMap(),
+                    smsSubmitContentType = sms?.optString("submitContentType", "").orEmpty().trim().lowercase(),
+                    smsSubmitSteps = parseSteps(sms?.optJSONArray("submitSteps")),
                     captchaApi = captcha?.optString("api").orEmpty(),
                     captchaMethod = captcha?.optString("method", "GET").orEmpty().trim().uppercase().ifBlank { "GET" },
                     captchaField = captcha?.optString("field", "captcha").orEmpty().ifBlank { "captcha" },
@@ -285,6 +332,34 @@ data class PluginManifest(
         }
 
         /**
+         * 读 `login.steps[]` / `login.sms.submitSteps[]`：一步一个对象。
+         *
+         * 单步里 `method` 缺省 POST、`contentType` 缺省空（= 沿用 `login.contentType`）；
+         * `success` / `extract` 都是可选，没写就是「HTTP 2xx 即通过、不抽变量」。
+         */
+        private fun parseSteps(arr: JSONArray?): List<PluginLoginStep> {
+            if (arr == null) return emptyList()
+            val out = ArrayList<PluginLoginStep>(arr.length())
+            for (i in 0 until arr.length()) {
+                val s = arr.optJSONObject(i) ?: continue
+                val success = s.optJSONObject("success")
+                out.add(
+                    PluginLoginStep(
+                        api = s.optString("api"),
+                        method = s.optString("method", "POST").trim().uppercase().ifBlank { "POST" },
+                        body = s.optJSONObject("body").toStringMap(),
+                        headers = s.optJSONObject("headers").toStringMap(),
+                        contentType = s.optString("contentType", "").trim().lowercase(),
+                        successPath = success?.optString("path").orEmpty(),
+                        successEquals = success?.optScalarOrNull("equals"),
+                        extract = s.optJSONObject("extract").toStringMap()
+                    )
+                )
+            }
+            return out
+        }
+
+        /**
          * 读一个标量并转成字符串。
          *
          * `settings[].default` 允许写 `true` / `1080` 这类非字符串字面量（见 plugin.json 示例），
@@ -326,6 +401,32 @@ data class PluginManifest(
 }
 
 /**
+ * `login.steps[]` / `login.sms.submitSteps[]` 的一步。
+ *
+ * 字段口径与 [PluginManifest.LoginSpec] 的老字段一一对应（api / method / body / headers /
+ * contentType / success），另加 [extract]：从**本步**响应里抽变量，供后续步骤用 `{变量名}` 引用。
+ *
+ * @property api 请求地址；可含 `{变量名}` 与内置变量（`{timestamp}` 等）
+ * @property method 请求方法。GET / HEAD 只有在渲染后请求体为空时才按原方法发，有字段一律改 POST
+ * @property body 请求体模板（JSON 或表单，由 [contentType] 决定）
+ * @property headers 本步额外请求头；与 `login.headers` 合并，同名时本步优先
+ * @property contentType `json` / `form`；空 = 沿用 `login.contentType`
+ * @property successPath 本步成功判定：响应 JSON 路径；留空 = HTTP 2xx 即通过
+ * @property successEquals 成功判定期望值；null = 取得到值即可
+ * @property extract `{变量名: 响应 JSON 路径}`，抽到的值写进变量表（值可能是数字/布尔，统一转文本）
+ */
+data class PluginLoginStep(
+    val api: String = "",
+    val method: String = "POST",
+    val body: Map<String, String> = emptyMap(),
+    val headers: Map<String, String> = emptyMap(),
+    val contentType: String = "",
+    val successPath: String = "",
+    val successEquals: String? = null,
+    val extract: Map<String, String> = emptyMap()
+)
+
+/**
  * `plugin.json` 的 `login.mode` 取值。
  *
  * - [GENERIC]：账号 / 短信 / 网页 / 手动填 Cookie 四个入口按配置出现（默认）
@@ -338,6 +439,14 @@ object PluginLoginMode {
     const val GENERIC = "generic"
     const val WEB = "web"
     const val COOKIE = "cookie"
+
+    /**
+     * 插件自带登录页：清单里声明 `login.page`，宿主打开 [PluginLoginWebActivity]。
+     *
+     * ★ 只对「Mustard 官方库」来源的插件开放（见 [PluginOrigin]），第三方来源一律回落默认登录页。
+     * ★ 与其它 mode 不同，这个模式**不经过** [com.mustard.app.ui.login.GenericLoginScreen]。
+     */
+    const val PAGE = "page"
 }
 
 /** `plugin.json` 的 `login.contentType` 取值：请求体是 JSON 还是 `application/x-www-form-urlencoded` */
