@@ -143,7 +143,14 @@ data class DownloadLink(
      * 登录态直链为空串 —— 那时下载用登录 Cookie（见 ResolveViewModel.enqueueDownload）；
      * 游客态下登录 Cookie 不存在，只能靠这份令牌过 CDN 校验（缺了夸克返回 412、UC 返回 403）。
      */
-    val guestCookie: String = ""
+    val guestCookie: String = "",
+    /**
+     * 插件（`type=drive`，`action=direct`）一并返回的下载/预览请求头。
+     * 非空 = 平台差异（115 的 CDN Cookie、UC 的 Referer/Origin、夸克的固定 UA 等）由插件决定，
+     * 下载与在线预览**原样使用**它，不再按平台硬拼（见 `ResolveViewModel.headersForLink`）；
+     * 空 = 回退宿主原有的按平台组装规则。内置 Kotlin 仓库恒为 null，未装插件时行为不变。
+     */
+    val headers: Map<String, String>? = null
 )
 
 /** UC 转码播放流（绕过非会员视频下载被换成宣传片的问题；url 为 m3u8/fmp4 分片地址） */

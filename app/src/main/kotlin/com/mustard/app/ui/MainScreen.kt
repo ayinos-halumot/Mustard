@@ -140,6 +140,7 @@ import com.mustard.app.data.repository.Pan115AccountRepository
 import com.mustard.app.data.repository.Pan115ResolveRepository
 import com.mustard.app.data.repository.Pan123AccountRepository
 import com.mustard.app.data.repository.Pan123ResolveRepository
+import com.mustard.app.data.repository.PluginDriveResolveRepository
 import com.mustard.app.data.repository.QuarkAccountRepository
 import com.mustard.app.data.repository.QuarkResolveRepository
 import com.mustard.app.data.repository.UCAccountRepository
@@ -775,6 +776,11 @@ fun MainScreen(
             pluginCtx
         )
     }
+    // 网盘插件仓库（type=drive）：能匹配当前分享链接的插件优先接管解析，命不中回退各平台内置仓库
+    // （见 ResolveViewModel.currentRepo；未安装插件时整个对象空转，行为与接入前一致）
+    val pluginDriveRepository = remember {
+        PluginDriveResolveRepository(pluginCtx)
+    }
     val resolveViewModel: ResolveViewModel = viewModel(
         factory = ResolveViewModel.Factory(
             repository,
@@ -811,7 +817,9 @@ fun MainScreen(
             // 批量下载是否新建文件夹（默认开=原有行为；关=平铺到默认目录）
             batchFolderProvider = { settings.batchDownloadFolderEnabled },
             // 视频解析仓库（抖音/小红书/快手/微博/AcFun/B站/Pixiv）
-            videoParseRepository = videoParseRepository
+            videoParseRepository = videoParseRepository,
+            // 网盘插件仓库（type=drive）：命中插件时由插件接管分享解析
+            pluginDriveRepository = pluginDriveRepository
         )
     )
     val downloadViewModel: DownloadViewModel = viewModel(

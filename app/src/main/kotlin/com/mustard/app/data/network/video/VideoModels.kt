@@ -133,16 +133,29 @@ enum class VideoParseErrorKind {
 class VideoParseException(
     val kind: VideoParseErrorKind,
     message: String,
-    cause: Throwable? = null
+    cause: Throwable? = null,
+    /**
+     * 直接展示给用户的一句话（可选）；空串 = 按 [kind] 取通用文案。
+     *
+     * 插件类失败必须让用户看到**插件自己的说法**：[VideoParseErrorKind.BLOCKED] /
+     * [VideoParseErrorKind.NOT_FOUND] 的通用文案只有一句「被风控 / 内容不存在」，
+     * 插件原文（如「B 站风控（HTTP 412）」）不带上就还是分不清该去登录还是该等一会儿。
+     * 内置解析器不传这个字段，行为与以前完全一致。
+     */
+    val userText: String = ""
 ) : Exception(message, cause)
 
 /** 面向用户的一句话提示（细节留在 message 里给日志用） */
-fun VideoParseException.userMessage(): String = when (kind) {
-    VideoParseErrorKind.BLOCKED -> AppStrings.get(R.string.em_parse_blocked)
-    VideoParseErrorKind.NOT_FOUND -> AppStrings.get(R.string.em_parse_not_found)
-    VideoParseErrorKind.NETWORK -> AppStrings.get(R.string.em_parse_network)
-    VideoParseErrorKind.UNSUPPORTED ->
-        message?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.em_parse_unsupported)
-    VideoParseErrorKind.UNKNOWN ->
-        message?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.em_parse_failed)
+fun VideoParseException.userMessage(): String {
+    // 带了自己的说法就直接用：通用文案只负责兜底
+    if (userText.isNotBlank()) return userText
+    return when (kind) {
+        VideoParseErrorKind.BLOCKED -> AppStrings.get(R.string.em_parse_blocked)
+        VideoParseErrorKind.NOT_FOUND -> AppStrings.get(R.string.em_parse_not_found)
+        VideoParseErrorKind.NETWORK -> AppStrings.get(R.string.em_parse_network)
+        VideoParseErrorKind.UNSUPPORTED ->
+            message?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.em_parse_unsupported)
+        VideoParseErrorKind.UNKNOWN ->
+            message?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.em_parse_failed)
+    }
 }

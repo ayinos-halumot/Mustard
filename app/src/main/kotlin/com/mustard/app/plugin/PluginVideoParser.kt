@@ -16,19 +16,69 @@ import kotlin.coroutines.resume
  */
 object PluginVideoParser {
 
+    /**
+     * 一次插件解析的结果：成功才带 [Success.result]，失败带上插件自报的错误码与说明。
+     *
+     * 存在的意义：以前失败一律折成 `null`，插件回的 `error.code`
+     * （`NEED_LOGIN` / `BLOCKED` / `NOT_FOUND` / `UNSUPPORTED`）和 `error.message` 被直接丢掉，
+     * 上层只能统一报一句「解析失败」，用户分不清是要登录、被风控，还是内容已删除。
+     */
+    sealed interface Outcome {
+        /** 插件给了可用媒体 */
+        data class Success(val result: VideoParseResult) : Outcome
+
+        /** 插件明确报错（payload `ok:false`）：[code] / [message] 原样保留，缺省填空串、不编造 */
+        data class PluginError(val code: String, val message: String) : Outcome
+
+        /** 宿主自己的超时：插件在 `timeoutSec` 秒内没有调用 `mustard.finish()` */
+        data class Timeout(val seconds: Int) : Outcome
+
+        /** 插件说成功（`ok:true`），但没有一条可用媒体 */
+        data class NoMedia(val message: String) : Outcome
+    }
+
+    /** 只要结果：任何失败（含超时）都返回 null —— 保留给不关心失败原因的调用方 */
     suspend fun parse(
         context: Context,
         plugin: PluginManifest,
         link: DetectedVideoLink
-    ): VideoParseResult? = suspendCancellableCoroutine { cont ->
+    ): VideoParseResult? = (parseDetailed(context, plugin, link) as? Outcome.Success)?.result
+
+    /** 带失败原因：仓库据此把插件错误码映射成用户看得懂的提示 */
+    suspend fun parseDetailed(
+        context: Context,
+        plugin: PluginManifest,
+        link: DetectedVideoLink
+    ): Outcome = suspendCancellableCoroutine { cont ->
         PluginRuntime.run(
             host = context,
             plugin = plugin,
             query = mapOf("url" to link.url),
             timeoutSec = plugin.timeoutSec
         ) { payload ->
-            if (cont.isActive) cont.resume(payload?.let { map(plugin, link, it) })
+            if (cont.isActive) cont.resume(readOutcome(plugin, link, payload))
         }
+    }
+
+    /**
+     * payload → [Outcome]。
+     *
+     * 回调拿到 `null` 只有一个来源：宿主在 [PluginRuntime.run] 里挂的 postDelayed 超时，
+     * 所以「宿主超时」与「插件自己报错」能分开（[Outcome.Timeout] vs [Outcome.PluginError]）。
+     */
+    private fun readOutcome(plugin: PluginManifest, link: DetectedVideoLink, payload: JSONObject?): Outcome {
+        if (payload == null) return Outcome.Timeout(plugin.timeoutSec)
+        if (payload.optBoolean("ok", false)) {
+            val parsed = map(plugin, link, payload)
+            return if (parsed != null) Outcome.Success(parsed) else Outcome.NoMedia(payload.optString("notice").trim())
+        }
+        val error = payload.optJSONObject("error")
+        // 少数插件把 code/message 放顶层，或只在 notice 里写一句：按「插件自己的说法」依次兜底
+        val code = error?.optString("code").orEmpty().trim().ifBlank { payload.optString("code").trim() }
+        val message = error?.optString("message").orEmpty().trim()
+            .ifBlank { payload.optString("message").trim() }
+            .ifBlank { payload.optString("notice").trim() }
+        return Outcome.PluginError(code, message)
     }
 
     private fun map(plugin: PluginManifest, link: DetectedVideoLink, payload: JSONObject): VideoParseResult? {

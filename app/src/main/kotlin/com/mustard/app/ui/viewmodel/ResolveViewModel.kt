@@ -80,6 +80,7 @@ import com.mustard.app.data.repository.Pan115AccountRepository
 import com.mustard.app.data.repository.Pan115ResolveRepository
 import com.mustard.app.data.repository.Pan123AccountRepository
 import com.mustard.app.data.repository.Pan123ResolveRepository
+import com.mustard.app.data.repository.PluginDriveResolveRepository
 import com.mustard.app.data.repository.QuarkAccountRepository
 import com.mustard.app.data.repository.QuarkResolveRepository
 import com.mustard.app.data.repository.ShareResolveRepository
@@ -177,7 +178,14 @@ class ResolveViewModel(
      * null = 视频解析不可用（仅测试或未注入时）：解析入口会原样退回网盘/GitHub 流程。
      * 放在构造最后并带默认值，避免破坏既有构造点与测试。
      */
-    private val videoParseRepository: VideoParseRepository? = null
+    private val videoParseRepository: VideoParseRepository? = null,
+    /**
+     * 网盘插件解析仓库（`type=drive` 插件）。null = 未注入（单测 / 未接插件）：
+     * [currentRepo] 原样返回内置 Kotlin 仓库，行为与接入前完全一致。
+     *
+     * 放在构造最后并带默认值，避免破坏既有构造点与测试；调度规则见 [currentRepo]。
+     */
+    private val pluginDriveRepository: PluginDriveResolveRepository? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf<ResolveUiState>(ResolveUiState.Idle)
@@ -291,6 +299,13 @@ class ResolveViewModel(
         viewModelScope.launch {
             isSaving = true
             try {
+                // ★ 网盘插件接管：插件契约只有 list / direct，没有「转存到自己网盘」——
+                //   交给插件仓库返回可读失败原因（各平台内置分支里的 transferFile 会被绕过，不能只靠它兜底）
+                if (pluginHandlesCurrent()) {
+                    currentRepo().transferFile(s, file, toDirFid, "")
+                        .onFailure { saveMessage = it.message ?: AppStrings.get(R.string.rs_transfer_failed) }
+                    return@launch
+                }
                 when (currentPlatform) {
                     SharePlatform.XUNLEI -> {
                         val credential = currentCredential()
@@ -485,6 +500,15 @@ class ResolveViewModel(
             isBatchWorking = true
             batchCancelRequested = false
             try {
+                // ★ 网盘插件接管：插件不支持转存（契约只有 list / direct），批量转存直接给出可读原因
+                if (pluginHandlesCurrent()) {
+                    val reason = files.firstOrNull()?.let { file ->
+                        currentRepo().transferFile(s, file, "", "").exceptionOrNull()?.message
+                    }
+                    downloadError = reason ?: AppStrings.get(R.string.rs_transfer_failed)
+                    exitMultiSelect()
+                    return@launch
+                }
                 val credential = currentCredential()
                 if (credential.isNullOrBlank()) {
                     // 游客模式只开放列目录：转存需要登录
@@ -576,7 +600,7 @@ class ResolveViewModel(
             try {
                 // 游客模式：夸克/UC 的小文件直链不要求登录（走游客取链），其余平台必须登录
                 val credential = currentCredential().orEmpty()
-                if (credential.isBlank() && !supportsGuestDownload()) {
+                if (credential.isBlank() && !supportsGuestDownload() && !pluginHandlesCurrent()) {
                     downloadError = AppStrings.get(R.string.rs_login_required_download, platformName())
                     return@launch
                 }
@@ -620,7 +644,7 @@ class ResolveViewModel(
                     runCatching {
                         // 游客态（凭据为空）走游客取链：夸克/UC 分享直链不要求账号，带游客 __pugs 即可下载；
                         // 登录态优先免转存，夸克失败时自动回退到转存取链
-                        val linkResult = if (credential.isBlank()) {
+                        val linkResult = if (credential.isBlank() && !pluginHandlesCurrent()) {
                             currentRepo().getGuestShareDownloadLink(s, file)
                         } else {
                             resolveShareLink(currentRepo(), s, file, quarkCred)
@@ -985,6 +1009,8 @@ class ResolveViewModel(
         primaryCredential: String
     ): List<Pair<DownloadLink, String>> {
         if (!multiSourceDownloadProvider() || currentPlatform !in multiSourcePlatforms) return emptyList()
+        // 插件接管时凭证由插件自己决定，换宿主账号取到的仍是同一条直链（白跑一遍插件），不做多源
+        if (pluginHandlesCurrent()) return emptyList()
         val s = session ?: return emptyList()
         return credentialRotation(primaryCredential)
             .filter { it != primaryCredential }
@@ -995,18 +1021,33 @@ class ResolveViewModel(
             }
     }
 
-    private fun currentRepo(): ShareResolveRepository = when (currentPlatform) {
-        SharePlatform.UC -> ucResolveRepository
-        SharePlatform.XUNLEI -> xunleiResolveRepository
-        SharePlatform.BAIDU -> baiduResolveRepository
-        SharePlatform.C139 -> c139ResolveRepository
-        SharePlatform.PAN123 -> pan123ResolveRepository
-        SharePlatform.PAN115 -> pan115ResolveRepository
-        SharePlatform.GUANGYA -> guangyaResolveRepository
-        SharePlatform.ILANZOU -> ilanzouResolveRepository
-        SharePlatform.LANZOU -> lanzouResolveRepository
-        else -> resolveRepository
+    /**
+     * 选解析仓库：**网盘插件优先，没命中才回退内置 Kotlin 仓库**。
+     *
+     * 判定用 [currentLink]（已换成真实分享链接 / 口令换出的链接）去匹配已安装的 `type=drive` 插件：
+     * 装了能处理该链接的插件 ⇒ 整个流程（建会话 / 列目录 / 取链 / 转存）都走插件；
+     * 没装、或插件未匹配该链接 ⇒ 原样走各平台内置仓库，未装插件时行为与接入前完全一致。
+     *
+     * 只改这一处：所有取链 / 列目录 / 下载 / 预览都经由本方法拿仓库，插件因此能一次性接管全流程。
+     */
+    private fun currentRepo(): ShareResolveRepository {
+        pluginDriveRepository?.takeIf { it.supports(currentLink) }?.let { return it }
+        return when (currentPlatform) {
+            SharePlatform.UC -> ucResolveRepository
+            SharePlatform.XUNLEI -> xunleiResolveRepository
+            SharePlatform.BAIDU -> baiduResolveRepository
+            SharePlatform.C139 -> c139ResolveRepository
+            SharePlatform.PAN123 -> pan123ResolveRepository
+            SharePlatform.PAN115 -> pan115ResolveRepository
+            SharePlatform.GUANGYA -> guangyaResolveRepository
+            SharePlatform.ILANZOU -> ilanzouResolveRepository
+            SharePlatform.LANZOU -> lanzouResolveRepository
+            else -> resolveRepository
+        }
     }
+
+    /** 当前分享是否由网盘插件接管（插件的登录态归插件自己，不依赖宿主「网盘」页的账号 Cookie） */
+    private fun pluginHandlesCurrent(): Boolean = currentRepo() is PluginDriveResolveRepository
 
     private fun currentDefaultDirFid(): String = when (currentPlatform) {
         SharePlatform.UC -> UCConstants.DEFAULT_PDIR_FID
@@ -1302,8 +1343,10 @@ class ResolveViewModel(
             // 游客模式：列目录不要求登录（7 个网盘的分享列表接口都允许匿名，详见 Agent.md §3.19）。
             // 凭据为空时传空串，是否放行由服务端决定；下载/转存仍在各自入口要求登录。
             val credential = currentCredential().orEmpty()
-            isGuest = credential.isBlank()
             val repo = currentRepo()
+            // ★ 插件接管时登录态归插件自己（插件登录页 + PluginAccounts）：宿主没登录不代表插件没登录，
+            //   判成游客会让「未登录不可下载」的平台在取链前就被前置拦掉。
+            isGuest = credential.isBlank() && repo !is PluginDriveResolveRepository
             repo.createSession(effectiveLink, effectivePwd, credential)
                 .onSuccess { s ->
                     session = s
@@ -1335,11 +1378,15 @@ class ResolveViewModel(
                 return@launch
             }
             currentPlatform = parsed.platform
+            // ★ 先记下链接：仓库调度按 [currentLink] 匹配网盘插件（见 currentRepo），
+            //   这条入口也要能被插件接管，否则「网盘更新」仍会落到内置仓库上
+            currentLink = link
             val stored = currentCredential().orEmpty()
+            val pluginDriven = currentRepo() is PluginDriveResolveRepository
             val guestDownloadable =
                 parsed.platform == SharePlatform.QUARK || parsed.platform == SharePlatform.UC ||
                     parsed.platform == SharePlatform.ILANZOU
-            if (stored.isBlank() && !guestDownloadable) {
+            if (stored.isBlank() && !guestDownloadable && !pluginDriven) {
                 fallbackToResolve(link, parsed.pwd)
                 return@launch
             }
@@ -1348,7 +1395,7 @@ class ResolveViewModel(
                 SharePlatform.UC -> ucAccountRepository.getFreshCookie() ?: stored
                 else -> stored
             }
-            isGuest = credential.isBlank()
+            isGuest = credential.isBlank() && !pluginDriven
             val repo = currentRepo()
             val sessionResult = repo.createSession(link, parsed.pwd, credential)
             val s = sessionResult.getOrNull()
@@ -1968,7 +2015,11 @@ class ResolveViewModel(
     ): Result<DownloadLink> {
         if (!noSaveDownloadProvider()) return repo.getShareDownloadLink(session, file, credential)
         val noSave = repo.getShareDownloadLinkWithoutSave(session, file, credential)
-        if (noSave.isSuccess || currentPlatform != SharePlatform.QUARK) return noSave
+        // 网盘插件仓库的两条取链本来就是同一次 direct 调用，不必再重试第二遍（白跑一次 WebView）
+        if (noSave.isSuccess || currentPlatform != SharePlatform.QUARK ||
+            repo is PluginDriveResolveRepository) {
+            return noSave
+        }
         return repo.getShareDownloadLink(session, file, credential)
     }
 
@@ -2009,8 +2060,10 @@ class ResolveViewModel(
                     downloadError = AppStrings.get(R.string.rs_resolve_first)
                     return@launch
                 }
-                val credential = currentCredential()
-                if (credential.isNullOrBlank()) {
+                val credential = currentCredential().orEmpty()
+                // ★ 插件接管：登录态归插件，宿主没有 Cookie 也照常取链 ——
+                //   否则「未登录不可下载」的平台会在插件取链之前就被拦掉。
+                if (credential.isBlank() && !pluginHandlesCurrent()) {
                     // 游客模式：夸克/UC 的分享直链本身不要求登录（夸克约 50MB 以内，超出报 23018；
                     // UC 实测 4GB 文件都放行），走各自的游客取链；其余平台必须登录
                     if (!supportsGuestDownload()) {
@@ -2089,7 +2142,7 @@ class ResolveViewModel(
                 val credential = currentCredential().orEmpty()
                 val link: DownloadLink
                 val effectiveCredential: String
-                if (credential.isBlank()) {
+                if (credential.isBlank() && !pluginHandlesCurrent()) {
                     // 游客态：与 fetchDownloadLink 一致，仅夸克/UC/光鸭/蓝奏支持匿名取链，其余平台必须登录
                     if (!supportsGuestDownload()) {
                         downloadError = AppStrings.get(R.string.rs_login_required_download, platformName())
@@ -2115,13 +2168,8 @@ class ResolveViewModel(
                     effectiveCredential = effectiveDownloadCredential(credential)
                 }
                 // 与下载完全同一份请求头：预览页的图片加载器/播放器都要用它，否则平台 403
-                val headers = buildDownloadHeaders(
-                    platform = currentPlatform,
-                    credential = credential,
-                    effectiveCredential = effectiveCredential,
-                    link = link,
-                    guestCookie = link.guestCookie
-                )
+                // （插件给了 headers 就用插件的，见 headersForLink）
+                val headers = headersForLink(link, credential, effectiveCredential)
                 if (kind == PreviewKind.TEXT) {
                     // 文本按文本读取（Markdown 是否渲染由预览页决定）；url 用直链即可
                     PreviewLauncher.openText(
@@ -2165,7 +2213,8 @@ class ResolveViewModel(
     }
 
     /**
-     * 按平台组装直链请求头 —— **下载（[enqueueDownload]）与在线预览（[openPreview]）共用同一份**。
+     * 按平台组装直链请求头 —— 下载（[enqueueDownload]）与在线预览（[openPreview]）的**回退规则**：
+     * 插件给了 [DownloadLink.headers] 时由 [headersForLink] 优先采用，只有没给才走到这里。
      *
      * ★ 抽出来是为了「改一处两处生效」：这些头（Cookie / UA / Referer / Origin）少一个，
      *   下载会被 CDN 拒（403/412），预览会图裂/黑屏，两边规则必须永远一致。
@@ -2254,6 +2303,32 @@ class ResolveViewModel(
     }
 
     /**
+     * 直链请求头：**插件给了就用插件的**，没给才按平台拼 [buildDownloadHeaders]。
+     *
+     * 网盘插件（`type=drive`）的 `action=direct` 会连同直链一起给出平台专属的请求头
+     * （115 的 CDN Cookie、UC 的 Referer/Origin、夸克/迅雷的固定 UA 等）。宿主的内置规则只按
+     * [currentPlatform] 拼自家 Kotlin 仓库那套字段，硬拼会与插件给的头冲突或漏项 —— 取到直链也下不动。
+     * 所以这里以 [DownloadLink.headers] 为准；它为 null/空时才回退原规则。内置仓库的
+     * `DownloadLink.headers` 恒为 null，未装插件时行为与接入前完全一致。
+     *
+     * @param credential 登录凭证原文（游客链路为空串）
+     * @param effectiveCredential [credential] 经 __puus 刷新后的值（见 [effectiveDownloadCredential]）
+     */
+    private fun headersForLink(
+        link: DownloadLink,
+        credential: String,
+        effectiveCredential: String
+    ): Map<String, String> =
+        link.headers?.takeIf { it.isNotEmpty() }
+            ?: buildDownloadHeaders(
+                platform = currentPlatform,
+                credential = credential,
+                effectiveCredential = effectiveCredential,
+                link = link,
+                guestCookie = link.guestCookie
+            )
+
+    /**
      * 将直链加入下载队列（携带对应平台凭证与 UA；夸克直链做 CDN 节点优选）。
      * 不触发切页 —— 与 startDownload 的区别：批量下载全部入队后才统一切到下载页。
      */
@@ -2296,8 +2371,9 @@ class ResolveViewModel(
         // 夸克缺它 CDN 直接 412；UC 缺它 CDN 403（RequestDeniedByCallback: require login）
         val guestCookie = link.guestCookie
         val isGuestLink = guestCookie.isNotBlank()
-        // 请求头组装见 buildDownloadHeaders：下载与在线预览共用同一份规则（避免两处漂移）
-        val headers = buildDownloadHeaders(currentPlatform, credential, effectiveCredential, link, guestCookie)
+        // 请求头组装见 headersForLink：插件给了 headers 就用插件的，没有才走 buildDownloadHeaders
+        // （下载与在线预览共用同一份规则，避免两处漂移）
+        val headers = headersForLink(link, credential, effectiveCredential)
         // 夸克直链：原样使用（关闭节点改写/探测，避免消耗直链额度与节点签名 412）
         val effectiveUrl = if (isQuark) {
             QuarkCdn.fastest(link.downloadUrl, if (isGuestLink) guestCookie else effectiveCredential)
@@ -2362,7 +2438,7 @@ class ResolveViewModel(
             }
             // 游客模式：夸克/UC 的小文件直链不要求登录（link 里已带游客 __pugs）
             val credential = currentCredential().orEmpty()
-            if (credential.isBlank() && !supportsGuestDownload()) {
+            if (credential.isBlank() && !supportsGuestDownload() && !pluginHandlesCurrent()) {
                 downloadError = AppStrings.get(R.string.rs_login_required_download, platformName())
                 return@launch
             }
@@ -2422,7 +2498,9 @@ class ResolveViewModel(
         /** 批量下载是否新建文件夹（默认 true = 原有行为） */
         private val batchFolderProvider: () -> Boolean = { true },
         /** 视频解析仓库；null 时视频解析不可用（入口自动回退网盘/GitHub 流程） */
-        private val videoParseRepository: VideoParseRepository? = null
+        private val videoParseRepository: VideoParseRepository? = null,
+        /** 网盘插件解析仓库；null 时全部走内置 Kotlin 仓库（未装插件时的既有行为） */
+        private val pluginDriveRepository: PluginDriveResolveRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2447,7 +2525,8 @@ class ResolveViewModel(
                 multiSourceDownloadProvider,
                 detailedNamingProvider,
                 batchFolderProvider,
-                videoParseRepository
+                videoParseRepository,
+                pluginDriveRepository
             ) as T
         }
     }

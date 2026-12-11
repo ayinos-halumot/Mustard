@@ -31,6 +31,8 @@ import com.mustard.app.data.network.video.VideoParseException
 import com.mustard.app.data.network.video.VideoParseResult
 import com.mustard.app.data.network.video.VideoParsers
 import com.mustard.app.data.network.video.VideoPlatform
+import com.mustard.app.plugin.PluginManifest
+import com.mustard.app.plugin.PluginVideoParser
 import com.mustard.app.util.AppStrings
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -72,11 +74,12 @@ class VideoParseRepository internal constructor(
                 "没有插件能处理这个链接：请到「设置 → 插件 → 来源库」安装对应插件"
             )
         }
-        val fromPlugin = com.mustard.app.plugin.PluginVideoParser.parse(appContext, plugin, resolved)
-            ?: throw VideoParseException(
-                VideoParseErrorKind.UNSUPPORTED,
-                "插件「${plugin.name}」解析失败（可重试，或在插件页更新该插件）"
-            )
+        // ★ 插件失败不再统一折成一句「解析失败」：插件回传的 error.code / error.message
+        //   经 PluginVideoParser.parseDetailed 一路带到 [pluginFailure]，用户能分清要登录 / 被风控 / 内容已删
+        val fromPlugin = when (val outcome = PluginVideoParser.parseDetailed(appContext, plugin, resolved)) {
+            is PluginVideoParser.Outcome.Success -> outcome.result
+            else -> throw pluginFailure(plugin, outcome)
+        }
 
         // 插件结果与内置结果走同一套后处理：去重 + 命名
         val (deduped, removed) = MediaDedupe.dedupe(fromPlugin.medias)
@@ -168,4 +171,81 @@ class VideoParseRepository internal constructor(
             )
         }
     )
+
+    // ---------------- 插件错误码 → 用户可见文案 ----------------
+
+    /**
+     * 插件失败 → [VideoParseException]。
+     *
+     * 分工：**kind 表达类别（决定语义），message 保留插件原文（日志/排障可查），
+     * userText 才是用户看到的那一句话**。以前三者混成一句「解析失败」，
+     * 插件的诊断信息全丢，用户没法判断该去登录、该等一会儿，还是该换链接。
+     */
+    private fun pluginFailure(plugin: PluginManifest, outcome: PluginVideoParser.Outcome): VideoParseException {
+        val name = plugin.name
+        return when (outcome) {
+            // 成功分支在调用处已取走 result，这里只做兜底
+            is PluginVideoParser.Outcome.Success ->
+                VideoParseException(VideoParseErrorKind.UNKNOWN, "插件「$name」解析成功但没有结果")
+
+            // 宿主自己的超时：与「插件报错」分开，提示可重试
+            is PluginVideoParser.Outcome.Timeout -> VideoParseException(
+                VideoParseErrorKind.NETWORK,
+                "插件「$name」超时：${outcome.seconds} 秒内没有返回（宿主超时，不是插件报错）",
+                userText = "插件「$name」响应超时（${outcome.seconds} 秒），可重试"
+            )
+
+            // ok:true 但一条可用媒体都没有：多半是平台改版、插件没跟上
+            is PluginVideoParser.Outcome.NoMedia -> VideoParseException(
+                VideoParseErrorKind.UNKNOWN,
+                "插件「$name」返回 ok 但没有可用媒体" + noteOf(outcome.message),
+                userText = "插件「$name」没有解析出可下载的内容" + noteOf(outcome.message)
+            )
+
+            is PluginVideoParser.Outcome.PluginError -> {
+                val code = outcome.code.uppercase(Locale.ROOT)
+                val raw = outcome.message.trim()
+                when (code) {
+                    // 用户唯一能自己解决的一类：去插件里登录。UNSUPPORTED 的通用文案会把这句吞掉
+                    "NEED_LOGIN", "NEED_HOST_FP", "LOGIN_REQUIRED" -> {
+                        val text = "需要在插件里登录：$name" + noteOf(raw)
+                        VideoParseException(VideoParseErrorKind.UNSUPPORTED, text, userText = text)
+                    }
+
+                    // 风控/限流：沿用 BLOCKED 的语气（「请稍后重试」），并带上插件原话（HTTP 412 / 429 等）
+                    "BLOCKED" -> {
+                        val text = blockedText() + noteOf(raw)
+                        VideoParseException(VideoParseErrorKind.BLOCKED, text, userText = text)
+                    }
+
+                    // 内容没了：三条文案殊途同归，但插件原文（哪个 id、什么状态码）要留下
+                    "NOT_FOUND", "REMOVED" -> {
+                        val text = notFoundText() + noteOf(raw)
+                        VideoParseException(VideoParseErrorKind.NOT_FOUND, text, userText = text)
+                    }
+
+                    // 链接形态不支持 / 插件自己解析失败：插件原文就是最有用的说明，整句给用户
+                    "UNSUPPORTED", "BAD_ARGS", "PARSE_FAILED", "NO_LINK", "NO_MEDIA" -> VideoParseException(
+                        VideoParseErrorKind.UNSUPPORTED,
+                        raw.ifBlank { "插件「$name」不支持这类链接" }
+                    )
+
+                    else -> VideoParseException(
+                        VideoParseErrorKind.UNKNOWN,
+                        "插件「$name」报错（code=${code.ifBlank { "未给出" }}）" + noteOf(raw),
+                        userText = raw.ifBlank { "插件「$name」解析失败（未给出原因）" }
+                    )
+                }
+            }
+        }
+    }
+
+    /** 插件说明的拼接形式：`。插件说明：原文`；没有原文就是空串（用户能一眼看出这是插件自己的话） */
+    private fun noteOf(raw: String): String = raw.takeIf { it.isNotBlank() }?.let { "。插件说明：$it" }.orEmpty()
+
+    private fun blockedText(): String =
+        AppStrings.get(R.string.em_parse_blocked).ifBlank { "平台风控拦截了本次请求，请稍后重试" }
+
+    private fun notFoundText(): String =
+        AppStrings.get(R.string.em_parse_not_found).ifBlank { "内容不存在、已删除或不可见" }
 }
