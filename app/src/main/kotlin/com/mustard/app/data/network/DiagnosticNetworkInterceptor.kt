@@ -94,30 +94,22 @@ class DiagnosticNetworkInterceptor : Interceptor {
 
     /**
      * 请求体脱敏：登录/刷新令牌这类请求的 body 里有明文密码与令牌，
-     * 诊断日志只该看到结构，不该看到值。命中以下键名时把值替换成 ***：
-     * password / passwd / pwd / token / access_token / refresh_token /
-     * cookie / authorization / secret / captcha
+     * 诊断日志只该看到结构，不该看到值。命中下列键名时把值替换成 ***。
      */
     private fun redactSensitive(raw: String?): String? {
         if (raw.isNullOrEmpty()) return raw
-        val keys = listOf(
-            "password", "passwd", "pwd", "access_token", "refresh_token",
-            "token", "cookie", "authorization", "secret", "captcha"
-        )
         var out = raw
-        for (k in keys) {
-            // JSON: "k":"v"  与  表单: k=v
-            out = out.replace(
-                Regex("(?i)(\\"" + k + "\\"\\s*:\\s*\\")([^\\"]*)(\\")"),
-                "${'$'}1***${'$'}3"
-            )
-            out = out.replace(
-                Regex("(?i)((?:^|[&?\\s])" + k + "=)([^&\\s]*)"),
-                "${'$'}1***"
-            )
+        for (k in SENSITIVE_BODY_KEYS) {
+            out = out.replace(Regex("""(?i)("$k"\s*:\s*")[^"]*(")"""), "${'$'}1***${'$'}2")
+            out = out.replace(Regex("""(?i)((?:^|[&?\s])$k=)[^&\s]*"""), "${'$'}1***")
         }
         return out
     }
+
+    private val SENSITIVE_BODY_KEYS = listOf(
+        "password", "passwd", "pwd", "access_token", "refresh_token",
+        "token", "cookie", "authorization", "secret", "captcha"
+    )
 
     /**
      * 把真实请求体复制一份到内存的包装体。
