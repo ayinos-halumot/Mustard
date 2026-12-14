@@ -287,4 +287,6 @@
     <string name="rs_queue_kind_video">Video</string>
     <string name="rs_queue_kind_audio">Audio</string>
     <string name="rs_queue_download_selected">Download selected (%1$d)</string>
+    <string name="rs_resolve_done_media">Parsed: %1$d media</string>
+    <string name="rs_resolve_done_files">Parsed: %1$d files</string>
 </resources>

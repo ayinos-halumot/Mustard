@@ -98,14 +98,19 @@ fun GlobalSnackbarHost(modifier: Modifier = Modifier) {
 }
 
 /**
- * 顶部提示条的落点：`MediumFlexibleTopAppBar` 折叠后只剩「标题 + 右侧按钮（公告/收藏/排序）」这一行，
- * 高度 64dp（展开态 112dp 的下沿 = 64dp + 48dp 的大标题区）。提示条贴在这一行**下面**，
- * 水平居中，既不压状态栏，也不碰页面底部的按钮。
+ * 顶部提示条的落点。
+ *
+ * 2026-12-14 用户定稿：**故意覆盖**顶栏右侧「公告 / 收藏 / 排序」那几个按钮所在的那一行 ——
+ * 用户明确表示「可以覆盖这两个按钮所在区域」，因为那几个图标点错代价极低，
+ * 而提示压到「解析」大标题上才是真难看。
+ *
+ * 所以这里不再是「标题行高度 + 间隙」（那样会落在 64dp，压住展开态大标题的中部），
+ * 而是状态栏下面留一点点边就贴上去：8dp。
  */
-internal val TopSnackbarTitleRowHeight = 64.dp
+internal val TopSnackbarTitleRowHeight = 8.dp
 
 /** 提示条与顶栏标题行之间的间隙，避免字贴字 */
-private val TopSnackbarGap = 6.dp
+private val TopSnackbarGap = 0.dp
 
 /**
  * 顶部提示宿主：样式（圆角 / 颜色 / 出入动画）完全沿用 M3 默认的 [SnackbarHost]，只把落点挪到顶部。

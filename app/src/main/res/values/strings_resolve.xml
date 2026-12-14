@@ -288,4 +288,6 @@
     <string name="rs_queue_kind_video">视频</string>
     <string name="rs_queue_kind_audio">音频</string>
     <string name="rs_queue_download_selected">下载所选（%1$d 项）</string>
+    <string name="rs_resolve_done_media">解析完成：%1$d 个媒体</string>
+    <string name="rs_resolve_done_files">解析完成：%1$d 个文件</string>
 </resources>

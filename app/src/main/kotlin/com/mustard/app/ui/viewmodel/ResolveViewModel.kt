@@ -1160,7 +1160,11 @@ class ResolveViewModel(
                 val result = repo.parse(link)
                 // 解析成功但内容有降级（如小红书去水印原图不可用、已回退到平台地址）：弹一次非致命提示
                 result.notice.takeIf { it.isNotBlank() }?.let { SnackbarController.show(it) }
-                uiState = ResolveUiState.Video(result)
+                // 成功也发一条：否则同一链接再解析时页面内容不变，用户以为没反应
+            SnackbarController.show(
+                AppStrings.get(R.string.rs_resolve_done_media, result.medias.size)
+            )
+            uiState = ResolveUiState.Video(result)
                 recordHistory(
                     link = link.url,
                     platform = result.platform.name,
@@ -1795,6 +1799,9 @@ class ResolveViewModel(
                 }
                 if (path != null && timeMap[path] != null) f.copy(modifyTime = timeMap[path]!!) else f
             }
+            SnackbarController.show(
+                AppStrings.get(R.string.rs_resolve_done_files, files.size)
+            )
             uiState = ResolveUiState.Detail(session!!, updated)
         }
     }
