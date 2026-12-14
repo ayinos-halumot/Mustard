@@ -66,7 +66,15 @@ class SnackbarEventQueueTest {
         assertTrue(queue.state.value.events.isEmpty())
     }
 
-    @Test fun coveredHostCannotConsumeAndClosingSheetPreservesPendingMessage() {
+    /**
+     * 2026-12-14 行为变更：被覆盖的宿主**也允许**出队。
+     *
+     * 原实现要求「consume 时自己必须仍是最上层宿主」，一旦覆盖页（弹窗/整页叠加）先被关掉、
+     * 或宿主在覆盖页显示期间消失，队首就永远等不到出队 —— 之后所有提示静默（用户反馈
+     * 「同一链接连续解析，第二次没有任何提示」就是这条）。
+     * 现在只认 seq：谁登记的 seq 谁来消费，避免队首卡死。
+     */
+    @Test fun coveredHostCanConsumeSoQueueNeverStalls() {
         val queue = SnackbarEventQueue()
         val page = Any()
         val sheet = Any()
@@ -75,11 +83,9 @@ class SnackbarEventQueueTest {
         val sequence = queue.state.value.events.first().seq
         queue.register(sheet)
         queue.consume(page, sequence)
-        assertEquals(1, queue.state.value.events.size)
+        assertTrue(queue.state.value.events.isEmpty())
         queue.unregister(sheet)
         assertSame(page, queue.state.value.hosts.last())
-        queue.consume(page, sequence)
-        assertTrue(queue.state.value.events.isEmpty())
     }
 
     @Test fun staleCompletionCannotRemoveNextMessage() {
