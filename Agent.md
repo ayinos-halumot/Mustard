@@ -1,5 +1,8 @@
 # Agent.md — YunX（云析）AI 协作指南
 
+> **状态说明（Mustard 分支）**：本文是上游 YunX 宿主代码的历史协作指南，部分内容已与当前 Mustard 分支不一致（例如：包名/应用名为芥子 Mustard；媒体解析已改为只走插件；插件账号为明文存储；平台支持与插件列表见 `README.md` 与 `Mustard-Plugins/README.md`）。
+> 当前插件契约与开发流程请以 `Mustard-Plugins/docs/插件开发指南.md`、`Mustard-Plugins/AGENTS.md` 为准；应用总览见 `README.md`。本文中与源码冲突的内容，以源码为准。
+
 本文件面向在本仓库工作的 AI 编码代理（Claude Code / Cursor / Copilot Agent 等）。
 目标：让代理无需反复摸索即可写出**符合本项目既有约定**的代码。
 
