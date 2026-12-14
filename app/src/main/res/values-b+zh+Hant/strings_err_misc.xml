@@ -228,6 +228,5 @@
     <string name="er_x_no_media">該貼文沒有可下載的圖片或影片</string>
     <string name="er_x_no_data">X 沒有回傳可解析的資料</string>
     <string name="em_parsed_dedup">已去掉 {0} 個重複項</string>
-    <string name="em_link_parsed_before">該連結已重複解析，本次按最新內容解析</string>
     <string name="er_ig_removed">該貼文已被刪除或設為私密，無法解析</string>
 </resources>

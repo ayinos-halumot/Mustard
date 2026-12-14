@@ -228,6 +228,5 @@
     <string name="er_x_no_media">Aucune image ou vidéo téléchargeable dans cette publication</string>
     <string name="er_x_no_data">X n\'a renvoyé aucune donnée exploitable</string>
     <string name="em_parsed_dedup">{0} doublon(s) supprimé(s)</string>
-    <string name="em_link_parsed_before">Ce lien a déjà été analysé ; contenu le plus récent affiché</string>
     <string name="er_ig_removed">Cette publication a été supprimée ou est privée</string>
 </resources>

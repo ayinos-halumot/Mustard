@@ -41,13 +41,16 @@ interface ParseHistoryDao {
     suspend fun upsert(item: ParseHistoryEntity): Long
 
     /**
-     * 这条链接以前解析过没有（0 / 1）。
+     * 这条链接以前**解析成功**过没有（0 / 1）。
+     *
+     * 只认 `success = 1` 的行：失败留下的记录不算「解析过」，同一条链接先失败、后成功时
+     * 仍然按首次成功处理（提示「解析完成」），再次成功才算重复解析。
      *
      * `link` 上有唯一索引，所以这是**一次索引查询**，不会扫表 —— 解析开始前调一次，
      * 决定成功提示用「解析完成」还是「该链接已重复解析」。
-     * 同一链接重复解析会用 [upsert] 的 REPLACE 换掉旧行，因此「有一行」= 「以前解析过」。
+     * 同一链接重复解析会用 [upsert] 的 REPLACE 换掉旧行，因此「有一条成功记录」= 「以前解析过」。
      */
-    @Query("SELECT COUNT(*) FROM parse_history WHERE link = :link")
+    @Query("SELECT COUNT(*) FROM parse_history WHERE link = :link AND success = 1")
     suspend fun countByLink(link: String): Int
 
     @Query("DELETE FROM parse_history WHERE id = :id")

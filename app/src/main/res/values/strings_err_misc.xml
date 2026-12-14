@@ -229,6 +229,5 @@
     <string name="er_x_no_media">该帖子没有可下载的图片或视频</string>
     <string name="er_x_no_data">X 没有返回可解析的数据</string>
     <string name="em_parsed_dedup">已去掉 {0} 个重复项</string>
-    <string name="em_link_parsed_before">该链接已重复解析，本次按最新内容解析</string>
     <string name="er_ig_removed">该帖子已被删除或设为私密，无法解析</string>
 </resources>

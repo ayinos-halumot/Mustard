@@ -228,6 +228,5 @@
     <string name="er_x_no_media">このポストにダウンロード可能な画像・動画がありません</string>
     <string name="er_x_no_data">X から解析可能なデータが返されませんでした</string>
     <string name="em_parsed_dedup">重複 {0} 件を削除しました</string>
-    <string name="em_link_parsed_before">このリンクは解析済みです。最新の内容を表示します</string>
     <string name="er_ig_removed">この投稿は削除されたか非公開です</string>
 </resources>

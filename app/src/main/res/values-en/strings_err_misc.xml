@@ -228,6 +228,5 @@
     <string name="er_x_no_media">No downloadable images or videos in this post</string>
     <string name="er_x_no_data">X returned no parsable data</string>
     <string name="em_parsed_dedup">Removed {0} duplicate item(s)</string>
-    <string name="em_link_parsed_before">This link was parsed before; showing the latest content</string>
     <string name="er_ig_removed">This post was deleted or is private</string>
 </resources>

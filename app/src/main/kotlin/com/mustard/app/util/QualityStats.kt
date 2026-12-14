@@ -169,19 +169,6 @@ object QualityStats {
     }
 
     /**
-     * 网盘目录的统计句：`12 个文件（3 个文件夹）`。
-     *
-     * [files] 是列表总条数（文件夹也算一条，与 `3 个媒体（原画 2、720P 1）` 的口径一致），
-     * [folders] 是其中 `isdir` 的条数；没有文件夹时退化成 `12 个文件`。
-     */
-    fun summarize(files: Int, folders: Int): String =
-        if (files > 0 && folders > 0) {
-            AppStrings.get(R.string.rs_summary_files_detail, files, folders)
-        } else {
-            AppStrings.get(R.string.rs_summary_files, files)
-        }
-
-    /**
      * 成功提示的完整文案（界面上就是这一条）：
      * - 首次：`解析完成 · 3 个媒体（原画 2、720P 1）`
      * - 重复：`该链接已重复解析，按最新内容抓取` + 换行 + 统计句（一条提示两行）

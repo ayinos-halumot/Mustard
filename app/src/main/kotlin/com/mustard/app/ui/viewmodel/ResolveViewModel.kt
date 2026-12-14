@@ -1170,8 +1170,9 @@ class ResolveViewModel(
     /**
      * 这条链接以前解析过没有（决定成功提示用「解析完成」还是「该链接已重复解析」）。
      *
-     * 一次 `WHERE link = ?` 查询，走 `parse_history.link` 上的唯一索引，不扫表；同一链接重复解析
-     * 会 REPLACE 掉旧行，所以「有一行」就等于「以前解析过」。
+     * 一次 `WHERE link = ? AND success = 1` 查询，走 `parse_history.link` 上的唯一索引，不扫表。
+     * **只认解析成功的记录**：失败留下的行不算「解析过」，同一条链接先失败、后成功仍按首次提示；
+     * 成功之后再解析才显示「已重复解析」。
      *
      * 未注入 DAO（单测 / 未接数据库）或查询本身出错时一律按「首次」处理 —— 历史只是辅助信息，
      * 不能因为它把解析带崩，也不能因为它把一条首次提示说成重复。
@@ -1547,9 +1548,6 @@ class ResolveViewModel(
             currentPwd = effectivePwd
             currentPlatform = parsed.platform
             isGuest = false
-            // 解析**之前**查一次历史（一次索引查询）：决定成功提示用首次版还是「重复解析」两行版。
-            // keepHistory=false 的兜底解析（应用更新包）本来就不写历史，也不问历史。
-            val repeated = keepHistory && wasResolvedBefore(effectiveLink)
             // 游客模式：列目录不要求登录（7 个网盘的分享列表接口都允许匿名，详见 Agent.md §3.19）。
             // 凭据为空时传空串，是否放行由服务端决定；下载/转存仍在各自入口要求登录。
             val credential = currentCredential().orEmpty()
@@ -1571,7 +1569,7 @@ class ResolveViewModel(
                             success = true
                         )
                     }
-                    loadFiles(s, currentDirFid, credential, repo, notifyRepeated = repeated)
+                    loadFiles(s, currentDirFid, credential, repo)
                 }
                 .onFailure { e ->
                     val msg = e.message ?: AppStrings.get(R.string.rs_parse_failed)
@@ -1897,9 +1895,6 @@ class ResolveViewModel(
                 }
                 if (path != null && timeMap[path] != null) f.copy(modifyTime = timeMap[path]!!) else f
             }
-            SnackbarController.show(
-                AppStrings.get(R.string.rs_resolve_done_files, files.size)
-            )
             uiState = ResolveUiState.Detail(session!!, updated)
         }
     }
@@ -2751,29 +2746,15 @@ class ResolveViewModel(
         }
     }
 
-    /**
-     * 列出当前目录。
-     *
-     * @param notifyRepeated 列表出来后要不要发「解析完成」统计句：
-     *   null = 不发（进入子目录 / 返回上级 / 面包屑跳转 —— 那些是导航，不是一次新解析）；
-     *   true / false = 发，true 表示这条链接以前解析过（提示走两行版）。
-     */
     private suspend fun loadFiles(
         s: ShareSession,
         dirFid: String,
         credential: String,
-        repo: ShareResolveRepository,
-        notifyRepeated: Boolean? = null
+        repo: ShareResolveRepository
     ) {
         repo.listFiles(s, dirFid, credential)
             .onSuccess { files ->
                 uiState = ResolveUiState.Detail(s, files)
-                if (notifyRepeated != null) {
-                    showResolveSummary(
-                        QualityStats.summarize(files.size, files.count { it.isdir }),
-                        notifyRepeated
-                    )
-                }
             }
             .onFailure { e ->
                 uiState = ResolveUiState.Error(e.message ?: AppStrings.get(R.string.rs_file_list_failed))

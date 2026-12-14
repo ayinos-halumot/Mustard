@@ -35,8 +35,6 @@ import com.mustard.app.plugin.PluginHostContract
 import com.mustard.app.plugin.PluginManifest
 import com.mustard.app.plugin.PluginVideoParser
 import com.mustard.app.util.AppStrings
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import okhttp3.OkHttpClient
 
@@ -110,14 +108,9 @@ class VideoParseRepository internal constructor(
         val (dedupedMedias, removed) = MediaDedupe.dedupe(raw.medias)
         var parsed = raw.copy(medias = dedupedMedias)
 
-        // ② 跨次解析提示：同一链接以前解析过时给一句可读提示（不阻止本次解析，只提醒）
+        // ② 解析内去重提示（「同一链接以前解析过」的提示已统一成解析页的成功统计句，不再走 notice）
         val notices = ArrayList<String>(2)
         if (removed > 0) notices += AppStrings.get(R.string.em_parsed_dedup, removed)
-        val previous = settings.lastParsedAt(resolved.url)
-        if (previous > 0) {
-            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(previous))
-            notices += AppStrings.get(R.string.em_link_parsed_before)
-        }
         settings.markParsed(resolved.url)
         if (notices.isNotEmpty()) {
             parsed = parsed.copy(
