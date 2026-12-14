@@ -561,7 +561,7 @@ class AuthBackupManager(
                     else -> pluginId
                 }
             }
-        return AppStrings.get(R.string.lg_generic_account_label_for, name).ifBlank { "$name账号" }
+        return AppStrings.get(R.string.lg_generic_account_label_for, name).ifBlank { "${name}账号" }
     }
 
 }
