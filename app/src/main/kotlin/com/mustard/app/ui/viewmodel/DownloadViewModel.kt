@@ -29,6 +29,7 @@ import com.mustard.app.data.download.DownloadManager
 import com.mustard.app.data.download.DownloadResourceDebug
 import com.mustard.app.data.download.DownloadStats
 import com.mustard.app.ui.SnackbarController
+import com.mustard.app.ui.confirmDuplicateDownload
 import com.mustard.app.util.AppStrings
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,7 +58,11 @@ class DownloadViewModel(private val manager: DownloadManager) : ViewModel() {
         headers: Map<String, String> = emptyMap(),
         platform: String = ""
     ) {
-        viewModelScope.launch { manager.enqueue(url, fileName, headers, platform = platform) }
+        viewModelScope.launch {
+            // 下载前重复提醒：命中历史任务先弹确认（手动添加时大小未知，只走「url 相同」判据）
+            if (!confirmDuplicateDownload(manager, url, fileName, -1L)) return@launch
+            manager.enqueue(url, fileName, headers, platform = platform)
+        }
     }
 
     fun pause(id: Long) = manager.pause(id)

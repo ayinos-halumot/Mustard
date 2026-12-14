@@ -291,6 +291,21 @@ class SettingsRepository(context: Context) {
             prefs.edit().putBoolean("batch_download_folder_enabled", value).apply()
         }
 
+    /**
+     * 下载前提醒重复文件（下载设置，**默认开**）。
+     *
+     * 开：命中历史任务（URL 相同，或文件名 + 大小同时相同）时先弹确认框，由用户选「取消 / 仍要下载」；
+     * 批量下载先统计整批命中数，弹一次「取消 / 跳过已下载 / 全部下载」。
+     * 关：不再弹确认，命中与否都直接入队（判据本身仍可用，只是没人问）。
+     *
+     * ★ 只查 `download_task` 表，不扫文件系统（见 `DownloadDuplicateFinder`）。
+     */
+    var duplicateDownloadReminder: Boolean
+        get() = prefs.getBoolean("remind_duplicate_download", true)
+        set(value) {
+            prefs.edit().putBoolean("remind_duplicate_download", value).apply()
+        }
+
     /** 忽略 SSL 证书校验（抓包调试用，隐藏菜单开启；默认关闭） */
     var ignoreSslCert: Boolean
         get() = prefs.getBoolean("ignore_ssl_cert", false)

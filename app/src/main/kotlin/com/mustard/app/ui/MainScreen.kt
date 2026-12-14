@@ -1593,6 +1593,10 @@ fun MainScreen(
         )
     }
 
+    // 下载前「重复文件」确认框的宿主：全应用唯一一处，所有下载入口（解析页 / 网盘页 / 下载页）
+    // 都是挂起等这个框的答案，所以必须无条件调用（没有宿主时入口会静默放行，不提醒）。
+    DuplicateDownloadDialogHost()
+
     // GitHub Token 配置弹窗（网盘页入口）：Keystore 加密存储，输入用密码可见性切换
     // 注意：这两个弹窗与更新检查无关，必须在 latestRelease 为 null 时也能弹出
     if (showGitHubTokenDialog) {

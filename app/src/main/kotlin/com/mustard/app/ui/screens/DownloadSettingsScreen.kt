@@ -129,6 +129,8 @@ fun DownloadSettingsScreen(
     var detailedNaming by remember { mutableStateOf(settingsRepo.mediaNamingDetailed) }
     // 批量下载是否新建文件夹（默认开＝原有行为）
     var batchFolder by remember { mutableStateOf(settingsRepo.batchDownloadFolderEnabled) }
+    // 下载前提醒重复文件（默认开）：命中历史任务时先弹确认框
+    var remindDuplicate by remember { mutableStateOf(settingsRepo.duplicateDownloadReminder) }
 
     var showConcurrencyDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
@@ -347,7 +349,7 @@ fun DownloadSettingsScreen(
             // 详细文件命名：默认关（沿用内容标题命名）
             SettingsItem(
                 icon = Icons.Outlined.Layers,
-                shape = listGroupShape(ListGroupPos.LAST),
+                shape = listGroupShape(ListGroupPos.MIDDLE),
                 title = stringResource(R.string.settings_media_naming),
                 description = stringResource(
                     if (detailedNaming) R.string.settings_media_naming_desc_on
@@ -359,6 +361,25 @@ fun DownloadSettingsScreen(
                 },
                 checked = detailedNaming,
                 trailing = { Switch(checked = detailedNaming, onCheckedChange = null) }
+            )
+
+            Spacer(modifier = Modifier.height(ListGroupGap))
+
+            // 下载前提醒重复文件：默认开（命中历史任务先弹确认，关掉则直接入队）
+            SettingsItem(
+                icon = Icons.Outlined.Notifications,
+                shape = listGroupShape(ListGroupPos.LAST),
+                title = stringResource(R.string.settings_remind_duplicate),
+                description = stringResource(
+                    if (remindDuplicate) R.string.settings_remind_duplicate_desc_on
+                    else R.string.settings_remind_duplicate_desc_off
+                ),
+                onClick = {
+                    remindDuplicate = !remindDuplicate
+                    settingsRepo.duplicateDownloadReminder = remindDuplicate
+                },
+                checked = remindDuplicate,
+                trailing = { Switch(checked = remindDuplicate, onCheckedChange = null) }
             )
 
             Spacer(modifier = Modifier.height(24.dp))

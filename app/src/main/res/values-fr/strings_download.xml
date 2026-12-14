@@ -200,4 +200,19 @@
     <string name="dl_tab_all">Tout (%1$d)</string>
     <string name="dl_tab_in_progress">En cours (%1$d)</string>
     <string name="dl_tab_completed">Terminés (%1$d)</string>
+
+    <!-- ================= Rappel des fichiers en double ================= -->
+    <string name="dl_dup_single_title">Ce fichier a déjà été téléchargé %1$d fois</string>
+    <string name="dl_dup_last_time">Dernière fois : %1$s</string>
+    <string name="dl_dup_file_line">%1$s (%2$s)</string>
+    <string name="dl_dup_file_line_no_size">%1$s</string>
+    <string name="dl_dup_size_unknown">taille inconnue</string>
+    <string name="dl_dup_still_download">Télécharger quand même</string>
+    <string name="dl_dup_batch_title">%2$d fichiers sur %1$d ont déjà été téléchargés</string>
+    <string name="dl_dup_skip_duplicated">Ignorer les déjà téléchargés</string>
+    <string name="dl_dup_download_all">Tout télécharger</string>
+    <string name="dl_dup_skipped_all">Les %1$d fichiers avaient déjà été téléchargés et ont été ignorés</string>
+    <string name="settings_remind_duplicate">Signaler les fichiers en double avant téléchargement</string>
+    <string name="settings_remind_duplicate_desc_on">Demander confirmation si le fichier a déjà été téléchargé (par défaut)</string>
+    <string name="settings_remind_duplicate_desc_off">Ajouter le fichier directement, sans demander</string>
 </resources>

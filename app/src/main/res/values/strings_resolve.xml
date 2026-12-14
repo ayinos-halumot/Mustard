@@ -290,4 +290,17 @@
     <string name="rs_queue_download_selected">下载所选（%1$d 项）</string>
     <string name="rs_resolve_done_media">解析完成：%1$d 个媒体</string>
     <string name="rs_resolve_done_files">解析完成：%1$d 个文件</string>
+
+    <!-- 解析成功那一条提示（界面上只有这一条）：首次一行，重复解析两行。拼句见 util/QualityStats.kt -->
+    <string name="rs_summary_done">解析完成 · %1$s</string>
+    <string name="rs_summary_repeat">该链接已重复解析，按最新内容抓取\n%1$s</string>
+    <string name="rs_summary_media">%1$d 个媒体</string>
+    <string name="rs_summary_media_detail">%1$d 个媒体（%2$s）</string>
+    <string name="rs_summary_media_all_original">%1$d 个媒体（全部原画）</string>
+    <string name="rs_summary_files">%1$d 个文件</string>
+    <string name="rs_summary_files_detail">%1$d 个文件（%2$d 个文件夹）</string>
+    <string name="rs_summary_tier_original">原画</string>
+    <string name="rs_summary_tier_degraded">降档</string>
+    <string name="rs_summary_tier_item">%1$s %2$d</string>
+    <string name="rs_summary_tier_join">、</string>
 </resources>

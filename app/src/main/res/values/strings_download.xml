@@ -200,4 +200,19 @@
     <string name="dl_tab_all">全部（%1$d）</string>
     <string name="dl_tab_in_progress">下载中（%1$d）</string>
     <string name="dl_tab_completed">已完成（%1$d）</string>
+
+    <!-- ================= 下载前重复文件提醒 ================= -->
+    <string name="dl_dup_single_title">该文件已下载过 %1$d 次</string>
+    <string name="dl_dup_last_time">最近一次：%1$s</string>
+    <string name="dl_dup_file_line">%1$s（%2$s）</string>
+    <string name="dl_dup_file_line_no_size">%1$s</string>
+    <string name="dl_dup_size_unknown">大小未知</string>
+    <string name="dl_dup_still_download">仍要下载</string>
+    <string name="dl_dup_batch_title">%1$d 个文件中 %2$d 个已下载过</string>
+    <string name="dl_dup_skip_duplicated">跳过已下载</string>
+    <string name="dl_dup_download_all">全部下载</string>
+    <string name="dl_dup_skipped_all">%1$d 个文件都已下载过，已全部跳过</string>
+    <string name="settings_remind_duplicate">下载前提醒重复文件</string>
+    <string name="settings_remind_duplicate_desc_on">命中已下载过的文件时先弹确认（默认）</string>
+    <string name="settings_remind_duplicate_desc_off">已下载过也直接入队，不再提醒</string>
 </resources>

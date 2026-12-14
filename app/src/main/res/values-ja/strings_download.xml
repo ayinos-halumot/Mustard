@@ -200,4 +200,19 @@
     <string name="dl_tab_all">すべて（%1$d）</string>
     <string name="dl_tab_in_progress">ダウンロード中（%1$d）</string>
     <string name="dl_tab_completed">完了（%1$d）</string>
+
+    <!-- ================= ダウンロード前の重複ファイル通知 ================= -->
+    <string name="dl_dup_single_title">このファイルは %1$d 回ダウンロード済みです</string>
+    <string name="dl_dup_last_time">前回：%1$s</string>
+    <string name="dl_dup_file_line">%1$s（%2$s）</string>
+    <string name="dl_dup_file_line_no_size">%1$s</string>
+    <string name="dl_dup_size_unknown">サイズ不明</string>
+    <string name="dl_dup_still_download">それでもダウンロード</string>
+    <string name="dl_dup_batch_title">%1$d 件中 %2$d 件はダウンロード済みです</string>
+    <string name="dl_dup_skip_duplicated">済みをスキップ</string>
+    <string name="dl_dup_download_all">すべてダウンロード</string>
+    <string name="dl_dup_skipped_all">%1$d 件はすべてダウンロード済みのためスキップしました</string>
+    <string name="settings_remind_duplicate">ダウンロード前に重複ファイルを通知</string>
+    <string name="settings_remind_duplicate_desc_on">ダウンロード済みのファイルは先に確認します（既定）</string>
+    <string name="settings_remind_duplicate_desc_off">ダウンロード済みでもそのまま追加します</string>
 </resources>

@@ -32,6 +32,7 @@ import com.mustard.app.data.db.ParseHistoryDao
 import com.mustard.app.data.db.ParseHistoryEntity
 import com.mustard.app.data.download.DownloadManager
 import com.mustard.app.data.download.DownloadPathPolicy
+import com.mustard.app.data.download.DownloadCandidate
 import com.mustard.app.data.download.MediaNaming
 import com.mustard.app.data.download.DownloadPlatform
 import com.mustard.app.data.download.DownloadSource
@@ -93,11 +94,16 @@ import com.mustard.app.data.repository.XunleiAccountRepository
 import com.mustard.app.data.repository.XunleiResolveRepository
 import com.mustard.app.data.repository.VideoParseRepository
 import com.mustard.app.ui.SnackbarController
+import com.mustard.app.ui.DuplicateBatchChoice
+import com.mustard.app.ui.confirmDuplicateDownload
+import com.mustard.app.ui.planDuplicateBatch
 import com.mustard.app.ui.preview.PreviewKind
 import com.mustard.app.ui.preview.PreviewLauncher
 import com.mustard.app.ui.preview.PreviewMedia
 import com.mustard.app.ui.preview.PreviewTypes
 import com.mustard.app.util.AppStrings
+import com.mustard.app.util.DiagnosticLog
+import com.mustard.app.util.QualityStats
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -641,8 +647,25 @@ class ResolveViewModel(
                     exitMultiSelect()
                     return@launch
                 }
+                // 批量过闸：整批先统计命中数，命中就弹一次确认（取消 / 跳过已下载 / 全部下载）。
+                // ★ 这一批的直链要到循环里才取，所以这里只用「文件名 + 大小」兜底判据（url 传空串）。
+                val dupPlan = planDuplicateBatch(
+                    downloadManager,
+                    tasks.map { (file, relPath) ->
+                        DownloadCandidate(
+                            url = "",
+                            fileName = if (relPath.isBlank()) file.fname else relPath,
+                            size = file.fsize
+                        )
+                    }
+                )
+                if (dupPlan.choice == DuplicateBatchChoice.CANCEL) {
+                    exitMultiSelect()
+                    return@launch
+                }
                 var okCount = 0
                 var failCount = 0
+                var skippedCount = 0
                 var firstFailReason: String? = null
                 var interrupted = false
                 for ((index, task) in tasks.withIndex()) {
@@ -653,6 +676,11 @@ class ResolveViewModel(
                         break
                     }
                     val (file, relPath) = task
+                    // 用户选了「跳过已下载」：命中项直接跳过（已入队的任务不受影响）
+                    if (dupPlan.shouldSkip(index)) {
+                        skippedCount++
+                        continue
+                    }
                     batchProgress = "${index + 1}/${tasks.size}"
                     runCatching {
                         // 游客态（凭据为空）走游客取链：夸克/UC 分享直链不要求账号，带游客 __pugs 即可下载；
@@ -681,6 +709,9 @@ class ResolveViewModel(
                 }
                 if (!interrupted) {
                     downloadError = when {
+                        // 全部命中都被跳过：这不是失败，也不能报「已加入 0 个」
+                        okCount == 0 && failCount == 0 && skippedCount > 0 ->
+                            AppStrings.get(R.string.dl_dup_skipped_all, skippedCount)
                         failCount == 0 -> if (okCount > 0) AppStrings.get(R.string.rs_added_downloads, okCount) else AppStrings.get(R.string.rs_download_link_failed)
                         else -> AppStrings.get(R.string.rs_added_and_failed, okCount, failCount) +
                             (firstFailReason?.let { AppStrings.get(R.string.rs_failure_reason, it) } ?: "")
@@ -1137,6 +1168,47 @@ class ResolveViewModel(
     }
 
     /**
+     * 这条链接以前解析过没有（决定成功提示用「解析完成」还是「该链接已重复解析」）。
+     *
+     * 一次 `WHERE link = ?` 查询，走 `parse_history.link` 上的唯一索引，不扫表；同一链接重复解析
+     * 会 REPLACE 掉旧行，所以「有一行」就等于「以前解析过」。
+     *
+     * 未注入 DAO（单测 / 未接数据库）或查询本身出错时一律按「首次」处理 —— 历史只是辅助信息，
+     * 不能因为它把解析带崩，也不能因为它把一条首次提示说成重复。
+     */
+    private suspend fun wasResolvedBefore(link: String): Boolean {
+        val dao = parseHistoryDao ?: return false
+        val target = link.trim()
+        if (target.isBlank()) return false
+        return runCatching { dao.countByLink(target) > 0 }.getOrDefault(false)
+    }
+
+    /**
+     * 解析结果里的非致命 notice 一律**不上界面**：界面上只留一条统计句。
+     *
+     * 技术类（降级 / 回退 / 内部重试 / 接口回退）写一条诊断日志备查；
+     * 「已经是原画」类（如「N 张图已换取去水印原图」）直接丢弃，连日志都不写。
+     * 判定规则集中在 [QualityStats.noticeAction]。
+     */
+    private fun logNotice(notice: String) {
+        val text = notice.trim()
+        if (text.isEmpty()) return
+        if (QualityStats.noticeAction(text) != QualityStats.NoticeAction.LOG) return
+        DiagnosticLog.event(DiagnosticLog.OPERATION, "parse_notice", text)
+    }
+
+    /**
+     * 发成功提示（界面上解析成功**只有这一条**）。
+     *
+     * [summary] 为空（取不到文案）时不发，避免弹一条空白提示。
+     */
+    private fun showResolveSummary(summary: String, repeated: Boolean) {
+        val line = QualityStats.doneText(summary, repeated)
+        if (line.isBlank()) return
+        SnackbarController.show(line)
+    }
+
+    /**
      * 视频解析入口：识别到视频链接就走视频流程，识别不到则原样退回网盘/GitHub 解析。
      * 这样 UI 三条入口（手动输入 / 深链接 / 主页快捷方式）都只需无条件调用本方法。
      *
@@ -1156,15 +1228,16 @@ class ResolveViewModel(
         // 需要展示「当前平台」文案时，UI 直接用 result.platform.displayName。
         viewModelScope.launch {
             uiState = ResolveUiState.Loading
+            // 解析**之前**先查一次历史：这条链接解析过，成功提示就走「重复解析」两行版
+            val repeated = wasResolvedBefore(link.url)
             try {
                 val result = repo.parse(link)
-                // 解析成功但内容有降级（如小红书去水印原图不可用、已回退到平台地址）：弹一次非致命提示
-                result.notice.takeIf { it.isNotBlank() }?.let { SnackbarController.show(it) }
-                // 成功也发一条：否则同一链接再解析时页面内容不变，用户以为没反应
-            SnackbarController.show(
-                AppStrings.get(R.string.rs_resolve_done_media, result.medias.size)
-            )
-            uiState = ResolveUiState.Video(result)
+                // 降级 / 回退 / 内部重试这类 notice 对用户没有可执行信息，只写日志，不弹
+                logNotice(result.notice)
+                // 成功只发**一条**统计句（按画质分档；重复解析时第一行换成「该链接已重复解析」），
+                // 否则同一链接再解析时页面内容不变，用户会以为没反应
+                showResolveSummary(QualityStats.summarize(result.medias), repeated)
+                uiState = ResolveUiState.Video(result)
                 recordHistory(
                     link = link.url,
                     platform = result.platform.name,
@@ -1211,10 +1284,13 @@ class ResolveViewModel(
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
         viewModelScope.launch {
             val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
+            val name = media.fileName.ifBlank { videoMediaFileName(result.title, index, media.kind) }
+            // 下载前重复提醒：同一文件下过就弹确认（媒体直链带时效签名，靠「文件名 + 大小」兜底认）
+            if (!confirmDuplicateDownload(downloadManager, media.url, name, media.size)) return@launch
             try {
                 downloadManager.enqueue(
                     url = media.url,
-                    fileName = media.fileName.ifBlank { videoMediaFileName(result.title, index, media.kind) },
+                    fileName = name,
                     headers = media.headers,
                     size = media.size,
                     platform = DownloadPlatform.VIDEO,
@@ -1263,19 +1339,35 @@ class ResolveViewModel(
         } else {
             ""
         }
+        // 文件名先算出来：批量过闸与真正入队必须用同一个名字（兜底判据「文件名 + 大小」靠它认重复）
+        val names = medias.mapIndexed { i, media ->
+            // 序号只用于文件名兜底：优先用解析器给好的 fileName
+            val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: (i + 1)
+            val name = media.fileName.ifBlank {
+                videoMediaFileName(result.title, index, media.kind)
+            }
+            if (folder.isBlank()) name else "$folder/$name"
+        }
         viewModelScope.launch {
+            // 批量下载前先统计整批命中数，命中就弹一次确认（取消 / 跳过已下载 / 全部下载）
+            val dupPlan = planDuplicateBatch(
+                downloadManager,
+                medias.mapIndexed { i, media -> DownloadCandidate(media.url, names[i], media.size) }
+            )
+            if (dupPlan.choice == DuplicateBatchChoice.CANCEL) return@launch
             var okCount = 0
+            var skippedCount = 0
             var failReason: String? = null
             try {
                 medias.forEachIndexed { i, media ->
-                    // 序号只用于文件名兜底：优先用解析器给好的 fileName
-                    val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: (i + 1)
-                    val name = media.fileName.ifBlank {
-                        videoMediaFileName(result.title, index, media.kind)
+                    // 用户选了「跳过已下载」：命中的这一条直接不入队
+                    if (dupPlan.shouldSkip(i)) {
+                        skippedCount++
+                        return@forEachIndexed
                     }
                     downloadManager.enqueue(
                         url = media.url,
-                        fileName = if (folder.isBlank()) name else "$folder/$name",
+                        fileName = names[i],
                         headers = media.headers,
                         size = media.size,
                         platform = DownloadPlatform.VIDEO,
@@ -1296,6 +1388,9 @@ class ResolveViewModel(
             if (okCount > 0) {
                 downloadError = AppStrings.get(R.string.rs_added_downloads, okCount)
                 downloadStarted = true
+            } else if (skippedCount > 0 && failReason == null) {
+                // 全部命中都被跳过：不是失败，只是没什么可下的
+                downloadError = AppStrings.get(R.string.dl_dup_skipped_all, skippedCount)
             } else {
                 // 一个都没入队：把原因写出来，不要静默失败
                 downloadError = failReason?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.rs_add_download_failed)
@@ -1452,6 +1547,9 @@ class ResolveViewModel(
             currentPwd = effectivePwd
             currentPlatform = parsed.platform
             isGuest = false
+            // 解析**之前**查一次历史（一次索引查询）：决定成功提示用首次版还是「重复解析」两行版。
+            // keepHistory=false 的兜底解析（应用更新包）本来就不写历史，也不问历史。
+            val repeated = keepHistory && wasResolvedBefore(effectiveLink)
             // 游客模式：列目录不要求登录（7 个网盘的分享列表接口都允许匿名，详见 Agent.md §3.19）。
             // 凭据为空时传空串，是否放行由服务端决定；下载/转存仍在各自入口要求登录。
             val credential = currentCredential().orEmpty()
@@ -1473,7 +1571,7 @@ class ResolveViewModel(
                             success = true
                         )
                     }
-                    loadFiles(s, currentDirFid, credential, repo)
+                    loadFiles(s, currentDirFid, credential, repo, notifyRepeated = repeated)
                 }
                 .onFailure { e ->
                     val msg = e.message ?: AppStrings.get(R.string.rs_parse_failed)
@@ -2618,8 +2716,13 @@ class ResolveViewModel(
             // GitHub 分支：无需网盘凭证，直链先经镜像前缀转换，带 size 和 platform=github 入队
             if (currentPlatform == SharePlatform.GITHUB) {
                 val prefix = mirrorPrefixProvider()
+                val mirroredUrl = UpdateChecker.mirrorUrl(link.downloadUrl, prefix)
+                // 下载前重复提醒：判据用真正入队的那个 URL（镜像后的地址）
+                if (!confirmDuplicateDownload(downloadManager, mirroredUrl, link.filename, link.size)) {
+                    return@launch
+                }
                 downloadManager.enqueue(
-                    url = UpdateChecker.mirrorUrl(link.downloadUrl, prefix),
+                    url = mirroredUrl,
                     fileName = link.filename,
                     size = link.size,
                     platform = DownloadPlatform.GITHUB,
@@ -2637,21 +2740,40 @@ class ResolveViewModel(
             }
             // 单文件多源分片（实验性 C2）：把取链时预取的备选源一起交给下载器；用完即弃
             // （下次打开取链弹窗会重新预取，避免用到过期直链）
+            // 下载前重复提醒：命中历史任务先弹确认；取消时把预取的备选源一并丢掉，避免串到下一次下载
+            if (!confirmDuplicateDownload(downloadManager, link.downloadUrl, link.filename, link.size)) {
+                pendingAltLinks = emptyList()
+                return@launch
+            }
             enqueueDownload(link, credential, altLinks = pendingAltLinks)
             pendingAltLinks = emptyList()
             downloadStarted = true
         }
     }
 
+    /**
+     * 列出当前目录。
+     *
+     * @param notifyRepeated 列表出来后要不要发「解析完成」统计句：
+     *   null = 不发（进入子目录 / 返回上级 / 面包屑跳转 —— 那些是导航，不是一次新解析）；
+     *   true / false = 发，true 表示这条链接以前解析过（提示走两行版）。
+     */
     private suspend fun loadFiles(
         s: ShareSession,
         dirFid: String,
         credential: String,
-        repo: ShareResolveRepository
+        repo: ShareResolveRepository,
+        notifyRepeated: Boolean? = null
     ) {
         repo.listFiles(s, dirFid, credential)
             .onSuccess { files ->
                 uiState = ResolveUiState.Detail(s, files)
+                if (notifyRepeated != null) {
+                    showResolveSummary(
+                        QualityStats.summarize(files.size, files.count { it.isdir }),
+                        notifyRepeated
+                    )
+                }
             }
             .onFailure { e ->
                 uiState = ResolveUiState.Error(e.message ?: AppStrings.get(R.string.rs_file_list_failed))

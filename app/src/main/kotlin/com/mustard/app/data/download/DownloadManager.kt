@@ -676,6 +676,24 @@ class DownloadManager(
 
     val tasks: Flow<List<DownloadTaskEntity>> = dao.observeAll()
 
+    /** 重复下载判据的实现（只查库，不扫文件系统；见 [DownloadDuplicateFinder]） */
+    private val duplicateFinder = DownloadDuplicateFinder(dao)
+
+    /**
+     * 重复下载提醒开关（设置 → 下载设置 →「下载前提醒重复文件」，默认开）。
+     *
+     * 关掉后所有下载入口都不再弹确认框，命中历史任务也直接入队（见各调用点）。
+     */
+    fun duplicateReminderEnabled(): Boolean = settings.duplicateDownloadReminder
+
+    /** 单文件重复下载判据：命中返回命中次数与最近一次时间，未命中返回 null */
+    suspend fun findDuplicate(url: String, fileName: String, size: Long): DuplicateHit? =
+        duplicateFinder.find(url, fileName, size)
+
+    /** 批量重复下载判据：返回命中项在 [items] 里的下标（url 相同，或文件名 + 大小同时相同） */
+    suspend fun findDuplicates(items: List<DownloadCandidate>): Set<Int> =
+        duplicateFinder.findIndexes(items)
+
     /** 入队并立即开始下载 */
     suspend fun enqueue(
         url: String,

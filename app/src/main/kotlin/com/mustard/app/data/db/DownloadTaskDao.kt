@@ -67,6 +67,46 @@ interface DownloadTaskDao {
     @Query("UPDATE download_task SET fileName = :name WHERE id = :id")
     suspend fun updateFileName(id: Long, name: String)
 
+    // ---------- 重复下载判据（只查库，不碰文件系统）----------
+    //
+    // 主判据 = url 完全相同；兜底判据 = fileName + totalSize 同时相同。
+    // 2026-12-14 用户定稿：**只统计已完成（status = 3）**，未完成/失败/取消都不算「下载过」，
+    // 否则一次失败的尝试就会让下次下载被误提醒。
+    // 为什么要有兜底：网盘/媒体平台的直链普遍带时效签名，同一个文件每次取链 URL 都不一样，
+    // 只认 URL 会把「同一文件再下一次」当成全新文件。
+
+    /** 主判据：这个 URL 在库里有多少条任务（= 已下载过几次） */
+    @Query("SELECT COUNT(*) FROM download_task WHERE url = :url AND status = 3")
+    suspend fun countByUrl(url: String): Int
+
+    /** 兜底判据：文件名 + 总大小同时相同的任务条数 */
+    @Query("SELECT COUNT(*) FROM download_task WHERE fileName = :fileName AND totalSize = :totalSize AND status = 3")
+    suspend fun countByFile(fileName: String, totalSize: Long): Int
+
+    /** 主判据最近一次记录的时间（毫秒）；没有记录时返回 null */
+    @Query("SELECT MAX(createTime) FROM download_task WHERE url = :url AND status = 3")
+    suspend fun lastCreateTimeByUrl(url: String): Long?
+
+    /** 兜底判据最近一次记录的时间（毫秒）；没有记录时返回 null */
+    @Query("SELECT MAX(createTime) FROM download_task WHERE fileName = :fileName AND totalSize = :totalSize AND status = 3")
+    suspend fun lastCreateTimeByFile(fileName: String, totalSize: Long): Long?
+
+    /** 批量主判据：这批 url 里已经出现在库中的那些 */
+    @Query("SELECT DISTINCT url FROM download_task WHERE url IN (:urls) AND status = 3")
+    suspend fun findExistingUrls(urls: List<String>): List<String>
+
+    /**
+     * 批量兜底判据：这批文件名/大小里已经在库中的「文件名 + 总大小」组合。
+     *
+     * IN 与 IN 之间是笛卡尔式的「任一名字 × 任一大小」，返回的是**候选集**，
+     * 调用方必须再按 (fileName,totalSize) 精确比对（见 `DownloadDuplicateFinder`）。
+     */
+    @Query(
+        "SELECT DISTINCT fileName, totalSize FROM download_task " +
+            "WHERE fileName IN (:fileNames) AND totalSize IN (:sizes) AND status = 3"
+    )
+    suspend fun findExistingFileSizes(fileNames: List<String>, sizes: List<Long>): List<FileSizeKey>
+
     /** 还在引擎里跑、需要同步进度的任务（已完成/失败的不再同步） */
     @Query(
         "SELECT * FROM download_task WHERE engineTaskId != '' " +
@@ -74,3 +114,9 @@ interface DownloadTaskDao {
     )
     suspend fun listSyncableEngineTasks(): List<DownloadTaskEntity>
 }
+
+/** [DownloadTaskDao.findExistingFileSizes] 的投影：库里已经出现过的「文件名 + 总大小」组合 */
+data class FileSizeKey(
+    val fileName: String,
+    val totalSize: Long
+)

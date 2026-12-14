@@ -41,6 +41,7 @@ import com.mustard.app.data.network.model.ShareFile
 import com.mustard.app.data.network.model.ShareInfo
 import com.mustard.app.data.network.model.ShareToken
 import com.mustard.app.ui.preview.CloudPreview
+import com.mustard.app.ui.confirmDuplicateDownload
 import com.mustard.app.util.AppStrings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -491,6 +492,8 @@ class UCCoudViewModel(
         downloadLink = null
         pendingDownload = null
         viewModelScope.launch {
+            // 下载前重复提醒：命中历史任务先弹确认（取消则不入队）
+            if (!confirmDuplicateDownload(downloadManager, pd.url, pd.fileName, pd.size)) return@launch
             isOperating = true
             try {
                 downloadManager.enqueue(

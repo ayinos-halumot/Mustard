@@ -200,4 +200,19 @@
     <string name="dl_tab_all">All (%1$d)</string>
     <string name="dl_tab_in_progress">Active (%1$d)</string>
     <string name="dl_tab_completed">Completed (%1$d)</string>
+
+    <!-- ================= Duplicate-download reminder ================= -->
+    <string name="dl_dup_single_title">This file has been downloaded %1$d times</string>
+    <string name="dl_dup_last_time">Last time: %1$s</string>
+    <string name="dl_dup_file_line">%1$s (%2$s)</string>
+    <string name="dl_dup_file_line_no_size">%1$s</string>
+    <string name="dl_dup_size_unknown">size unknown</string>
+    <string name="dl_dup_still_download">Download anyway</string>
+    <string name="dl_dup_batch_title">%2$d of %1$d files have been downloaded before</string>
+    <string name="dl_dup_skip_duplicated">Skip downloaded</string>
+    <string name="dl_dup_download_all">Download all</string>
+    <string name="dl_dup_skipped_all">All %1$d files were downloaded before and have been skipped</string>
+    <string name="settings_remind_duplicate">Warn about duplicate files before downloading</string>
+    <string name="settings_remind_duplicate_desc_on">Ask for confirmation when the file was downloaded before (default)</string>
+    <string name="settings_remind_duplicate_desc_off">Queue the file anyway, without asking</string>
 </resources>

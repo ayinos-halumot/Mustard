@@ -885,8 +885,9 @@ private fun InstalledList(
                                         }
                                     )
                                     Text(
-                                        // 「video:XHS」这类备份迁移标记不能原样显示给用户看：兜底成「<插件名>账号 N」
-                                        "账号：" + readableAccountLabel(acc.label, p.name, index),
+                                        // 优先显示插件登录时写进 extra.nickname 的账号昵称（如小红书 v9），
+                                        // 没有昵称才退回 label；「video:XHS」这类备份迁移标记仍兜底成「<插件名>账号 N」
+                                        "账号：" + readableAccountLabel(acc.label, p.name, index, acc.extra),
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1195,15 +1196,36 @@ private fun fmtTime(ts: Long): String =
 private val RAW_ACCOUNT_LABEL = Regex("^(video|drive|plugin):.*", RegexOption.IGNORE_CASE)
 
 /**
- * 账号行显示名：正常 label 原样用；空串或原始平台标记 → 退成「<插件名>账号 N」（N 从 1 起）。
+ * 账号行显示名，取值顺序（2026-12 定稿）：
+ * 1. 插件账号 `extra.nickname`（插件登录时写入，如小红书 v9 的登录昵称）→「<插件名> · <昵称>」；
+ * 2. 正常 label 原样用（用户自定义 / 插件写入的可读名字）；
+ * 3. 空串或原始平台标记 → 退成「<插件名>账号 N」（N 从 1 起）。
  *
  * 只做显示兜底，**不改写**已存数据（写入侧规则见 `PluginGenericLogin.persist` /
  * `AuthBackupManager.importYunxAccountsToPlugins`，新数据不会再产生这种 label）。
  */
-private fun readableAccountLabel(label: String, pluginName: String, index: Int): String {
+private fun readableAccountLabel(
+    label: String,
+    pluginName: String,
+    index: Int,
+    extra: String = ""
+): String {
+    val nickname = accountNickname(extra)
+    if (nickname.isNotEmpty()) return "$pluginName · $nickname"
     val raw = label.trim()
     if (raw.isNotEmpty() && !RAW_ACCOUNT_LABEL.matches(raw)) return raw
     return "${pluginName}账号 ${index + 1}"
+}
+
+/**
+ * 从插件账号的 `extra`（JSON 字符串）里取昵称；解析失败 / 没有该字段 / 空串一律按「没有昵称」处理。
+ *
+ * ★ 这里**不能**抛异常：账号表的 extra 可能是旧版单账号迁移过来的整段 session JSON，
+ *   解析失败只影响显示名，绝不能让插件页崩掉。
+ */
+private fun accountNickname(extra: String): String {
+    if (extra.isBlank()) return ""
+    return runCatching { JSONObject(extra).optString("nickname").trim() }.getOrDefault("")
 }
 
 /** 来源库「检查并更新」的汇总文案：更新 2 个，已是最新 18 个（失败 1 个） */

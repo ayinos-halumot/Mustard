@@ -33,6 +33,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.mustard.app.data.download.DownloadManager
 import com.mustard.app.data.download.DownloadPlatform
+import com.mustard.app.data.download.DownloadCandidate
+import com.mustard.app.ui.DuplicateBatchChoice
+import com.mustard.app.ui.planDuplicateBatch
 import com.mustard.app.data.network.C139Api
 import com.mustard.app.data.network.C139Constants
 import com.mustard.app.data.network.model.ShareExpire
@@ -40,6 +43,7 @@ import com.mustard.app.data.network.model.ShareFile
 import com.mustard.app.data.network.model.DownloadLink
 import com.mustard.app.data.network.model.ShareInfo
 import com.mustard.app.ui.preview.CloudPreview
+import com.mustard.app.ui.confirmDuplicateDownload
 import com.mustard.app.util.AppStrings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -288,10 +292,23 @@ class C139CloudViewModel(
                     actionFile = null
                     return@launch
                 }
+                // 批量过闸：整批先统计命中数，命中就弹一次确认（取消 / 跳过已下载 / 全部下载）
+                val dupPlan = planDuplicateBatch(
+                    downloadManager,
+                    tasks.map { (file, relPath) ->
+                        DownloadCandidate(url = "", fileName = relPath, size = file.fsize)
+                    }
+                )
+                if (dupPlan.choice == DuplicateBatchChoice.CANCEL) {
+                    actionFile = null
+                    return@launch
+                }
                 var okCount = 0
                 tasks.forEachIndexed { index, (file, relPath) ->
                     // 用户点击「中断」：跳过剩余项（已入队任务保留下载）
                     if (downloadCancelRequested) return@forEachIndexed
+                    // 用户选了「跳过已下载」：命中项直接跳过
+                    if (dupPlan.shouldSkip(index)) return@forEachIndexed
                     folderProgress = AppStrings.get(R.string.vc_adding_download_progress, index + 1, tasks.size)
                     runCatching {
                         val link = api.getDownloadUrl(file.fid, cookie) ?: return@runCatching
@@ -386,6 +403,8 @@ class C139CloudViewModel(
         downloadLink = null
         pendingDownload = null
         viewModelScope.launch {
+            // 下载前重复提醒：命中历史任务先弹确认（取消则不入队）
+            if (!confirmDuplicateDownload(downloadManager, pd.url, pd.fileName, pd.size)) return@launch
             isOperating = true
             try {
                 downloadManager.enqueue(
