@@ -168,7 +168,7 @@
     <string name="vm_main_verify_incomplete">確認が完了していません。再試行してください</string>
     <string name="vm_main_announcements_unread">お知らせ（未読 %1$d 件）</string>
     <string name="vm_main_announcements">お知らせ</string>
-    <string name="vm_main_bookmark_links">ブックマークしたドライブリンク</string>
+    <string name="vm_main_bookmark_links">お気に入りと履歴</string>
     <string name="vm_main_sort_drives">ドライブを並べ替え</string>
     <string name="vm_main_github_account_failed">GitHub アカウント情報を取得できません。ネットワークを確認するか、Token を再設定してください</string>
     <string name="vm_main_added_download_install_hint">ダウンロードに追加しました。完了後に「開く」をタップしてインストールできます</string>

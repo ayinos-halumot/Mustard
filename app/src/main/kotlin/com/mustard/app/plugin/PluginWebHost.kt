@@ -94,6 +94,8 @@ object PluginWebHost {
      * @param hookTimeoutMs  脚本跑完后继续收 hook 的窗口（缺省 800ms）
      * @param timeoutSec     整次调用硬超时（缺省 45，上限 90）
      * @param cookieDomains  额外要回传 Cookie 的域（调用方已按白名单校验；缺省只回传 url 的主机）
+     * @param cookie         加载页面前写进 CookieManager 的整串 Cookie（`a=1; b=2`），落在 [url] 的主机上
+     * @param cookies        按主机注入的 Cookie（`{host: "a=1; b=2"}`）；调用方已用 `allowsHost` 逐个校验
      */
     data class Spec(
         val url: String,
@@ -106,7 +108,9 @@ object PluginWebHost {
         val hookPattern: String = "",
         val hookTimeoutMs: Long = 0L,
         val timeoutSec: Long = DEFAULT_TIMEOUT_SEC,
-        val cookieDomains: List<String> = emptyList()
+        val cookieDomains: List<String> = emptyList(),
+        val cookie: String = "",
+        val cookies: Map<String, String> = emptyMap()
     )
 
     /**
@@ -183,6 +187,9 @@ private class WebEvalSession(
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
             }
+            // ★ 必须在 loadUrl 之前写 Cookie：页面第一批请求（HTML 本身 + 内联接口）就已经要带登录态，
+            //   加载完再写只能影响后续请求，站点早把这一页判成未登录了。
+            applyCookies()
             // ★ hook 必须在 loadUrl 之前挂上：document-start 注入才能覆盖页面自己发起的第一批请求
             installDocumentStartHook(w)
             if (activity != null) {
@@ -249,6 +256,45 @@ private class WebEvalSession(
         val js = "(function(){try{Object.defineProperty(navigator,'platform'," +
             "{get:function(){return '" + platform + "';},configurable:true});}catch(e){}})()"
         runCatching { WebViewCompat.addDocumentStartJavaScript(w, js, setOf("*")) }
+    }
+
+    /**
+     * 把插件给的 Cookie 写进 `CookieManager`（[start] 里在 `loadUrl` 之前调用）。
+     *
+     * - [PluginWebHost.Spec.cookie]：整串 Cookie，落到 [PluginWebHost.Spec.url] 的主机；
+     * - [PluginWebHost.Spec.cookies]：`{主机: 整串}`，key 已由桥按 `request:` 白名单逐个过 `allowsHost`；
+     * - 写完 `flush()` 再加载页面，页面首个请求即带登录态（与「用户真的打开过网页」同一份 Cookie jar）；
+     * - **收尾不清除**：注入的 Cookie 就留在 jar 里，后续 `webviewEval` / `openWeb` / 下载都能复用。
+     *
+     * ★ `CookieManager.setCookie` 只认「单个 `name=value[; path=/]`」，整串 `a=1; b=2` 写进去会被当成
+     *   一个畸形 Cookie，所以这里按 `;` 拆成单条逐条写（`cookiePairs`），并给没写 Path 的补 `path=/`
+     *   （站点根页面要能读到）。
+     */
+    private fun applyCookies() {
+        val byHost = LinkedHashMap<String, String>()
+        val pageHost = hostOfUrl(spec.url)
+        if (spec.cookie.isNotBlank() && pageHost.isNotBlank()) byHost[pageHost] = spec.cookie.trim()
+        for ((rawHost, rawCookie) in spec.cookies) {
+            val h = hostOfUrl(rawHost).ifBlank { rawHost.trim().removePrefix(".") }
+            val c = rawCookie.trim()
+            if (h.isBlank() || c.isEmpty()) continue
+            // 同一主机既有 cookie 又有 cookies 时合并成一串，交给下面统一拆分
+            byHost[h] = listOfNotNull(byHost[h]?.takeIf { it.isNotBlank() }, c).joinToString("; ")
+        }
+        if (byHost.isEmpty()) return
+        val cm = runCatching { CookieManager.getInstance() }.getOrNull() ?: return
+        // CookieManager 按「scheme://host」存 Cookie：页面自己是 http 时要按 http 写，
+        // 否则这批 Cookie 不会随首个请求发出去（其余主机按 https 处理）。
+        val pageIsHttp = spec.url.trim().startsWith("http://", ignoreCase = true)
+        for ((h, cookie) in byHost) {
+            val scheme = if (pageIsHttp && h == pageHost) "http" else "https"
+            for (pair in cookiePairs(cookie)) {
+                val value = if (pair.contains("path=", ignoreCase = true)) pair else "$pair; path=/"
+                runCatching { cm.setCookie("$scheme://$h", value) }
+            }
+        }
+        // flush 是异步落盘的排队动作：调用后紧接着 loadUrl，WebView 的首个请求已经能看到这些 Cookie
+        runCatching { cm.flush() }
     }
 
     private fun installDocumentStartHook(w: WebView) {

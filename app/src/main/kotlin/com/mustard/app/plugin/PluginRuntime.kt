@@ -541,9 +541,12 @@ object PluginRuntime {
 
         /**
          * 隐藏 WebView 跑脚本（v2）：
-         * `{url, ua?, waitFor?, hook?, script, timeoutSec?, waitMs?, cookieDomains?}`
+         * `{url, ua?, waitFor?, hook?, script, timeoutSec?, waitMs?, cookieDomains?, cookie?, cookies?}`
          * → `{ok:true, value, cookies:{domain:cookie}, cookie, hooked:[{url, body}], url}`。
          *
+         * - `cookie: "a=1; b=2"` / `cookies: {"<host>": "a=1; b=2"}`：加载**之前**写进 CookieManager
+         *   （`cookie` 落在 url 的主机；`cookies` 的每个 key 都必须是 `request:` 白名单内的主机，
+         *   越权回 `E_DOMAIN`）。收尾**不清除**，等同「用户真的在这个站登录过」。
          * - `waitFor: {selector?, js?, ms?}`：任一满足即继续；都缺省 = `onPageFinished` 即执行
          *   （此时 `ms` 等同 v1 的固定等待，`waitMs` 也仍然认）。
          * - `hook: {urlPattern, timeoutMs?}`：在文档开始前包住 fetch/XHR，命中 URL 正则的响应体回传，
@@ -577,6 +580,25 @@ object PluginRuntime {
                 if (!plugin.allowsHost(d)) return@respond fail("E_DOMAIN", "cookieDomains 里的 $d 不在白名单")
             }
 
+            // 要注入的 Cookie：`cookie` 归 url 主机（上面已过白名单），`cookies` 的每个主机再逐个校验。
+            // ★ 越权一律 E_DOMAIN：不然插件能借宿主把别人的登录态塞进任意域（等于凭空拿到那个站的会话）。
+            val injectCookie = args.optString("cookie").trim()
+            val injectByHost = LinkedHashMap<String, String>()
+            val cookieObj = args.optJSONObject("cookies")
+            if (cookieObj != null) {
+                val keys = cookieObj.keys()
+                while (keys.hasNext()) {
+                    val rawKey = keys.next()
+                    val value = cookieObj.optString(rawKey).trim()
+                    if (value.isEmpty()) continue
+                    if (rawKey.contains('*')) return@respond fail("E_ARGS", "cookies 的 key 必须是具体主机：$rawKey")
+                    val h = hostOfUrl(rawKey).ifBlank { rawKey.trim().removePrefix(".").lowercase() }
+                    if (h.isBlank()) return@respond fail("E_ARGS", "cookies 里有空主机")
+                    if (!plugin.allowsHost(h)) return@respond fail("E_DOMAIN", "cookies 里的 $h 不在白名单")
+                    injectByHost[h] = value
+                }
+            }
+
             val waitFor = args.optJSONObject("waitFor")
             val hook = args.optJSONObject("hook")
             // ★ 超时不能超过插件自己的运行预算：插件清单 `timeoutSec`（缺省 40s）到点宿主会直接收摊并
@@ -597,7 +619,9 @@ object PluginRuntime {
                     hookPattern = hook?.optString("urlPattern").orEmpty(),
                     hookTimeoutMs = hook?.optLong("timeoutMs", 0L) ?: 0L,
                     timeoutSec = args.optLong("timeoutSec", PluginWebHost.DEFAULT_TIMEOUT_SEC).coerceIn(3L, cap),
-                    cookieDomains = cookieDomains
+                    cookieDomains = cookieDomains,
+                    cookie = injectCookie,
+                    cookies = injectByHost
                 )
             )
         }

@@ -48,6 +48,7 @@ object PluginHostContract {
         "eval.waitFor",   // webviewEval({waitFor:{selector,js,ms}}) → 等条件再执行
         "eval.hook",      // webviewEval({hook:{urlPattern}}) → 抓页面自身 XHR/fetch 响应体
         "eval.cookies",   // webviewEval 结果里带 cookies
+        "eval.cookieInject", // webviewEval({cookie,cookies}) → 加载前把 Cookie 写进 CookieManager
         "web",            // mustard.openWeb
         "cookies",        // mustard.cookies({domain}) → 读 CookieManager
         "download",       // mustard.download

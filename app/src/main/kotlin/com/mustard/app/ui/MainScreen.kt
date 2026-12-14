@@ -63,7 +63,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarDefaults
 import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -111,8 +110,9 @@ import com.mustard.app.data.network.BaiduApi
 import com.mustard.app.data.network.C139Api
 import com.mustard.app.data.network.C139DeviceInfo
 import com.mustard.app.data.network.GitHubApi
-import com.mustard.app.data.network.GitHubLinkParser
 import com.mustard.app.data.network.GitHubTokenStore
+import com.mustard.app.data.network.LinkKind
+import com.mustard.app.data.network.LinkRouter
 import com.mustard.app.data.network.GuangYaApi
 import com.mustard.app.data.network.ILanzouApi
 import com.mustard.app.data.network.LanzouApi
@@ -828,14 +828,16 @@ fun MainScreen(
             // 视频解析仓库（抖音/小红书/快手/微博/AcFun/B站/Pixiv）
             videoParseRepository = videoParseRepository,
             // 网盘插件仓库（type=drive）：命中插件时由插件接管分享解析
-            pluginDriveRepository = pluginDriveRepository
+            pluginDriveRepository = pluginDriveRepository,
+            // 解析历史：解析页的每次解析都会记一条，「收藏与历史」页的「历史」分页读它
+            parseHistoryDao = db.parseHistoryDao()
         )
     )
     val downloadViewModel: DownloadViewModel = viewModel(
         factory = DownloadViewModel.Factory(downloadManager)
     )
     val bookmarkViewModel: BookmarkViewModel = viewModel(
-        factory = BookmarkViewModel.Factory(db.bookmarkDao())
+        factory = BookmarkViewModel.Factory(db.bookmarkDao(), db.parseHistoryDao())
     )
     val quarkAccount by viewModel.quarkAccount.collectAsState()
     val ucAccount by ucViewModel.ucAccount.collectAsState()
@@ -1389,18 +1391,17 @@ fun MainScreen(
                                     }
                                 }
                             }
-                            // 全局 Snackbar（横屏无底部栏，悬浮底部居中）
-                            SnackbarHost(
-                                hostState = snackbarHostState,
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            )
+                            // 全局 Snackbar 已统一挪到顶部（见 SharedTransitionLayout 外层 Box 里的
+                            // TopSnackbarHost）：贴底会盖住解析结果页的「开始下载」按钮。
                         }
                     }
                 } else {
                     // 竖屏：Scaffold + 底部导航栏
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        // ★ 空槽位：M3 的 Scaffold 固定把 snackbarHost 贴在底部，没有位置参数，
+                        //   贴底会压住页面底部按钮。提示统一由外层的 TopSnackbarHost 画在顶栏标题行下面。
+                        snackbarHost = { },
                         topBar = { topBarContent() },
                         bottomBar = {
                             MainBottomBar(
@@ -1484,12 +1485,19 @@ fun MainScreen(
                                 onResolve = { link, pwd ->
                                     showBookmarks = false
                                     currentTab = MainTab.Resolve
-                                    // GitHub 收藏（仓库链接）走 GitHub 解析入口，与主页快捷方式一致
-                                    val github = GitHubLinkParser.parse(link)
-                                    if (github != null) {
-                                        resolveViewModel.startGitHubResolve(github)
-                                    } else {
-                                        resolveViewModel.startResolve(link, pwd)
+                                    // ★ 先判定类型再分流（收藏 / 历史共用这一个入口）：
+                                    //   媒体平台（B站 / 微博 / 小红书 / 抖音 …）必须走**视频解析**，
+                                    //   以前一律丢给网盘解析，所以这些链接被判「无法识别的分享链接」。
+                                    //   判定复用三套既有识别器（VideoLinkParser / GitHubLinkParser /
+                                    //   ShareLinkParser），顺序与解析页一致：媒体 → GitHub → 网盘。
+                                    val route = LinkRouter.classify(link)
+                                    when (route.kind) {
+                                        // startVideoResolve 内部还有兜底：真没识别成视频时会自己退回网盘流程
+                                        LinkKind.MEDIA -> resolveViewModel.startVideoResolve(link, pwd)
+                                        LinkKind.GITHUB -> route.github
+                                            ?.let { resolveViewModel.startGitHubResolve(it) }
+                                            ?: resolveViewModel.startResolve(link, pwd)
+                                        else -> resolveViewModel.startResolve(link, pwd)
                                     }
                                 }
                             )
@@ -1497,6 +1505,14 @@ fun MainScreen(
                     }
                 }
             }
+            // 全局提示：顶部弹出，水平居中，落点在顶栏标题行（标题 / 公告按钮那一行）下面。
+            // ★ 放在两段 AnimatedVisibility 之后（Box 的最后一个子项）：一是叠在主界面与叠加页之上，
+            //   二是覆盖页打开时它仍在组合中 —— 提示不再依赖「主界面可见」，队首也不会因为
+            //   「宿主已注册、但没渲染出 SnackbarHost」而卡死。
+            TopSnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 

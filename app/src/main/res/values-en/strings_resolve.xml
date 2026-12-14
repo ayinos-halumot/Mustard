@@ -164,7 +164,7 @@
     <string name="rs_preview_response_empty">The response is empty</string>
 
     <!-- Bookmarks -->
-    <string name="rs_bookmarks_title">Bookmarked links</string>
+    <string name="rs_bookmarks_title">Bookmarks &amp; history</string>
     <string name="rs_add_bookmark">Add bookmark</string>
     <string name="rs_link_copied">Link copied</string>
     <string name="rs_all">All</string>
@@ -189,6 +189,18 @@
     <string name="rs_color_block_text">Tile text</string>
     <string name="rs_color_block_auto">Leave blank to use the first %1$d characters of the title</string>
     <string name="rs_save">Save</string>
+    <!-- Bookmarks &amp; history: tabs -->
+    <string name="rs_tab_bookmarks">Bookmarks</string>
+    <string name="rs_tab_history">History</string>
+    <!-- Bookmarks &amp; history: parse history -->
+    <string name="rs_no_history">No parse history yet</string>
+    <string name="rs_no_history_hint">Parsed links are recorded here automatically, up to 200 entries. Tap one to parse it again</string>
+    <string name="rs_history_clear">Clear history</string>
+    <string name="rs_history_clear_confirm">Clear the whole parse history? This cannot be undone.</string>
+    <string name="rs_history_deleted">Record deleted</string>
+    <string name="rs_history_cleared">Parse history cleared</string>
+    <string name="rs_history_success">Parsed</string>
+    <string name="rs_history_failed">Parse failed</string>
 
     <!-- Onboarding -->
     <string name="rs_app_name">Mustard</string>

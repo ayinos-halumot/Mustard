@@ -168,7 +168,7 @@
     <string name="vm_main_verify_incomplete">验证未完成，请重试</string>
     <string name="vm_main_announcements_unread">公告（%1$d 条未读）</string>
     <string name="vm_main_announcements">公告</string>
-    <string name="vm_main_bookmark_links">收藏网盘链接</string>
+    <string name="vm_main_bookmark_links">收藏与历史</string>
     <string name="vm_main_sort_drives">排序网盘</string>
     <string name="vm_main_github_account_failed">无法获取 GitHub 账号信息，请检查网络或重新配置 Token</string>
     <string name="vm_main_added_download_install_hint">已加入下载，完成后点击「打开」即可安装</string>

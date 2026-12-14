@@ -169,7 +169,7 @@
     <string name="vm_main_verify_incomplete">Vérification incomplète. Veuillez réessayer.</string>
     <string name="vm_main_announcements_unread">Annonces (%1$d non lues)</string>
     <string name="vm_main_announcements">Annonces</string>
-    <string name="vm_main_bookmark_links">Liens de drives en favoris</string>
+    <string name="vm_main_bookmark_links">Favoris et historique</string>
     <string name="vm_main_sort_drives">Trier les drives</string>
     <string name="vm_main_github_account_failed">Impossible d\'obtenir les informations du compte GitHub. Vérifiez votre réseau ou reconfigurez le Token.</string>
     <string name="vm_main_added_download_install_hint">Ajouté aux téléchargements. Touchez « Ouvrir » une fois terminé pour installer.</string>

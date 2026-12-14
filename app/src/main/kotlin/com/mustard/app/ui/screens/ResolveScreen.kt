@@ -182,6 +182,8 @@ fun ResolveScreen(
     var link by rememberSaveable { mutableStateOf("") }
     var pwd by rememberSaveable { mutableStateOf("") }
     var pwdEdited by rememberSaveable { mutableStateOf(false) }
+    // 视频 / 图文作品的「收藏」弹窗（结果页顶栏的书签图标触发）
+    var showVideoBookmark by remember { mutableStateOf(false) }
 
     // 深链接 / 外部分享进来：走统一解析入口（先试视频、再试 GitHub / 网盘），
     // 但**直接发起解析**——用户是明确点了链接/分享了链接，不该再让他手动点一次「解析」。
@@ -393,7 +395,10 @@ fun ResolveScreen(
                     onDownloadAll = { viewModel.downloadAllVideoMedia() },
                     // 「下载所选」与「全部下载」走同一入口；是否建文件夹由设置里的开关决定
                     onDownloadSelected = { viewModel.downloadVideoMedias(it) },
-                    onBack = { viewModel.backToInput() }
+                    onBack = { viewModel.backToInput() },
+                    // 「收藏与历史」支持媒体链接：这里把当前作品存进收藏（平台列存视频平台名）
+                    // 链接取自 ViewModel 里 startVideoResolve 记下的规范链接，不依赖输入框内容
+                    onBookmark = { showVideoBookmark = true }
                 )
                 else -> ResolveInputContent(
                     viewModel = viewModel,
@@ -519,6 +524,20 @@ fun ResolveScreen(
             link = link,
             onDownload = { viewModel.startDownload(link) },
             onDismiss = { viewModel.dismissDownloadDialog() }
+        )
+    }
+
+    // 视频 / 图文作品的「收藏」弹窗：与网盘详情页同一个 AddToBookmarkDialog（标题可改、可选/新建分类）
+    if (showVideoBookmark) {
+        AddToBookmarkDialog(
+            title = (state as? ResolveUiState.Video)?.result?.title.orEmpty(),
+            initialCategory = BookmarkEntity.DEFAULT_CATEGORY,
+            categories = BookmarkEntity.PRESET_CATEGORIES,
+            onConfirm = { title, category ->
+                showVideoBookmark = false
+                viewModel.addVideoToBookmark(title, category)
+            },
+            onDismiss = { showVideoBookmark = false }
         )
     }
 }

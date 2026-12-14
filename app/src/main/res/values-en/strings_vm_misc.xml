@@ -168,7 +168,7 @@
     <string name="vm_main_verify_incomplete">Verification incomplete. Please try again.</string>
     <string name="vm_main_announcements_unread">Announcements (%1$d unread)</string>
     <string name="vm_main_announcements">Announcements</string>
-    <string name="vm_main_bookmark_links">Bookmarked drive links</string>
+    <string name="vm_main_bookmark_links">Bookmarks &amp; history</string>
     <string name="vm_main_sort_drives">Sort drives</string>
     <string name="vm_main_github_account_failed">Unable to get GitHub account info. Please check your network or reconfigure the Token.</string>
     <string name="vm_main_added_download_install_hint">Added to downloads. Tap \"Open\" when it finishes to install.</string>

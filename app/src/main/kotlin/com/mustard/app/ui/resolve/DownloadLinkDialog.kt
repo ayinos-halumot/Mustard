@@ -46,7 +46,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mustard.app.data.network.model.DownloadLink
 import com.mustard.app.ui.SnackbarController
+import com.mustard.app.ui.TopSnackbarHost
 import com.mustard.app.ui.rememberGlobalSnackbarHostState
 
 /**
@@ -94,6 +94,13 @@ fun DownloadLinkDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // ★ 提示放在对话框**内容顶部**（不是底部）：「开始下载」按钮就在下面，
+                //   贴在底部时一出提示就把按钮挤住/盖住。弹窗自身窗口不含状态栏，也不需要顶栏偏移。
+                TopSnackbarHost(
+                    hostState = snackbarHostState,
+                    topInset = false,
+                    titleRowHeight = 0.dp
+                )
                 Text(
                     text = stringResource(R.string.sh_direct_link_generated),
                     style = MaterialTheme.typography.labelMedium,
@@ -140,8 +147,6 @@ fun DownloadLinkDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                // Dialog 内提示（AlertDialog 为独立窗口，需自带 Snackbar 宿主）
-                SnackbarHost(hostState = snackbarHostState)
             }
         },
         confirmButton = {

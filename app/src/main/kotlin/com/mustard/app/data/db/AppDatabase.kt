@@ -29,8 +29,8 @@ import com.mustard.app.data.security.PlaintextCredentialCipher
 import com.mustard.app.util.DiagnosticLog
 
 @Database(
-    entities = [QuarkAccountEntity::class, DownloadTaskEntity::class, UCAccountEntity::class, XunleiAccountEntity::class, BaiduAccountEntity::class, C139AccountEntity::class, Pan123AccountEntity::class, Pan115AccountEntity::class, GuangYaAccountEntity::class, ILanzouAccountEntity::class, LanzouAccountEntity::class, BookmarkEntity::class, VideoAccountEntity::class],
-    version = 24,
+    entities = [QuarkAccountEntity::class, DownloadTaskEntity::class, UCAccountEntity::class, XunleiAccountEntity::class, BaiduAccountEntity::class, C139AccountEntity::class, Pan123AccountEntity::class, Pan115AccountEntity::class, GuangYaAccountEntity::class, ILanzouAccountEntity::class, LanzouAccountEntity::class, BookmarkEntity::class, VideoAccountEntity::class, ParseHistoryEntity::class],
+    version = 25,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -58,6 +58,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun rawLanzouAccountDao(): LanzouAccountDao
 
     abstract fun bookmarkDao(): BookmarkDao
+
+    /** 解析历史（「收藏与历史」页的「历史」分页） */
+    abstract fun parseHistoryDao(): ParseHistoryDao
 
     /** 视频解析账号：原始 DAO（未解密包装），对外请用 [videoAccountDao] */
     abstract fun rawVideoAccountDao(): VideoAccountDao
@@ -104,7 +107,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_20_21,
                         MIGRATION_21_22,
                         MIGRATION_22_23,
-                        MIGRATION_23_24
+                        MIGRATION_23_24,
+                        MIGRATION_24_25
                     )
                     // 早期开发版（1-8）无可靠 schema；从 v9 起必须保留凭证和下载任务
                     .fallbackToDestructiveMigrationFrom(1, 2, 3, 4, 5, 6, 7, 8)
@@ -366,6 +370,36 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_23_24 = object : Migration(23, 24) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `download_task` ADD COLUMN `audioOnly` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * v25：解析历史（「收藏与历史」页的「历史」分页）。
+         *
+         * 只**新增一张表 + 一个唯一索引**，不动任何既有表 —— 收藏（`bookmark`）的既有查询、
+         * 分类筛选、主页快捷方式全部保持原样。
+         *
+         * - `link` 上的唯一索引是「同一链接重复解析只留一条」的落地手段（写入用 REPLACE）；
+         * - 列定义必须与 [ParseHistoryEntity] 完全一致（顺序无所谓，但类型 / 非空必须对上，
+         *   且 `id` 是 `INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL`），否则 Room 打开时会校验失败。
+         */
+        private val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `parse_history` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`link` TEXT NOT NULL, " +
+                        "`platform` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`parseTime` INTEGER NOT NULL, " +
+                        "`success` INTEGER NOT NULL, " +
+                        "`errorCode` TEXT NOT NULL, " +
+                        "`errorText` TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_parse_history_link` " +
+                        "ON `parse_history` (`link`)"
+                )
             }
         }
     }

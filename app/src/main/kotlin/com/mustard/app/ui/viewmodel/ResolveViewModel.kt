@@ -28,6 +28,8 @@ import androidx.lifecycle.viewModelScope
 import com.mustard.app.R
 import com.mustard.app.data.db.BookmarkDao
 import com.mustard.app.data.db.BookmarkEntity
+import com.mustard.app.data.db.ParseHistoryDao
+import com.mustard.app.data.db.ParseHistoryEntity
 import com.mustard.app.data.download.DownloadManager
 import com.mustard.app.data.download.DownloadPathPolicy
 import com.mustard.app.data.download.MediaNaming
@@ -64,6 +66,7 @@ import com.mustard.app.data.network.video.VideoMedia
 import com.mustard.app.data.network.video.VideoMediaKind
 import com.mustard.app.data.network.video.VideoParseException
 import com.mustard.app.data.network.video.VideoParseResult
+import com.mustard.app.data.network.video.VideoPlatform
 import com.mustard.app.data.network.video.userMessage
 import com.mustard.app.data.update.UpdateChecker
 import com.mustard.app.data.repository.BaiduAccountRepository
@@ -185,7 +188,17 @@ class ResolveViewModel(
      *
      * 放在构造最后并带默认值，避免破坏既有构造点与测试；调度规则见 [currentRepo]。
      */
-    private val pluginDriveRepository: PluginDriveResolveRepository? = null
+    private val pluginDriveRepository: PluginDriveResolveRepository? = null,
+    /**
+     * 解析历史 DAO（「收藏与历史」页的「历史」分页数据源）。
+     *
+     * 记录点放在本 ViewModel 的**两条解析入口**（[startVideoResolve] / [startResolve] /
+     * [startGitHubResolve]）里，而不是各 UI 入口：手动输入、剪贴板、系统分享、主页快捷方式、
+     * 收藏页、历史页点回来 —— 全都经过这两个方法，记录一次就够，不会漏也不会重。
+     *
+     * null = 未注入（单测 / 未接数据库）：不记历史，其余行为不变。
+     */
+    private val parseHistoryDao: ParseHistoryDao? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf<ResolveUiState>(ResolveUiState.Idle)
@@ -831,6 +844,14 @@ class ResolveViewModel(
     private var currentLink: String? = null
     private var currentPwd: String? = null
 
+    /**
+     * 当前视频/图文作品的链接（收藏视频作品用）。
+     *
+     * 视频流程**不走** [currentLink]：那条链路上它是「网盘分享链接」，两者混用会让「收藏」
+     * 存下上一次网盘解析的链接。视频链接单独存一份，从 [startVideoResolve] 写入。
+     */
+    private var currentVideoLink: String? = null
+
     // ---------- GitHub 平台状态 ----------
 
     /** 当前浏览的 GitHub 仓库（仓库根目录/代码/Releases 时非空） */
@@ -1080,6 +1101,42 @@ class ResolveViewModel(
     // ---------- 视频解析（抖音/小红书/快手/微博/AcFun/B站/Pixiv） ----------
 
     /**
+     * 写一条解析历史（「收藏与历史」页的「历史」分页）。
+     *
+     * 同一条链接只会留一行：`parse_history.link` 上有唯一索引、写入用 REPLACE，
+     * 所以重复解析等于「更新时间 + 更新结果」，不会越堆越多；写完顺手裁到
+     * [ParseHistoryEntity.MAX_ENTRIES] 条（超出丢最旧）。
+     *
+     * 记录失败不影响解析流程本身 —— 历史只是辅助信息，不能因为它把解析搞挂。
+     */
+    private suspend fun recordHistory(
+        link: String,
+        platform: String,
+        title: String,
+        success: Boolean,
+        errorCode: String = "",
+        errorText: String = ""
+    ) {
+        val dao = parseHistoryDao ?: return
+        val target = link.trim()
+        if (target.isBlank()) return
+        runCatching {
+            dao.upsert(
+                ParseHistoryEntity(
+                    link = target,
+                    platform = platform,
+                    title = if (success) title.trim() else "",
+                    parseTime = System.currentTimeMillis(),
+                    success = success,
+                    errorCode = if (success) "" else errorCode,
+                    errorText = if (success) "" else errorText
+                )
+            )
+            dao.trimTo(ParseHistoryEntity.MAX_ENTRIES)
+        }
+    }
+
+    /**
      * 视频解析入口：识别到视频链接就走视频流程，识别不到则原样退回网盘/GitHub 解析。
      * 这样 UI 三条入口（手动输入 / 深链接 / 主页快捷方式）都只需无条件调用本方法。
      *
@@ -1093,6 +1150,8 @@ class ResolveViewModel(
             startResolve(text, pwd)
             return
         }
+        // 记下识别出的规范链接：视频结果页的「收藏」用它（不是用户粘贴的整段分享文案）
+        currentVideoLink = link.url
         // 视频结果不涉及网盘会话与凭证，因此**不设置** currentPlatform（那是网盘枚举）。
         // 需要展示「当前平台」文案时，UI 直接用 result.platform.displayName。
         viewModelScope.launch {
@@ -1102,10 +1161,40 @@ class ResolveViewModel(
                 // 解析成功但内容有降级（如小红书去水印原图不可用、已回退到平台地址）：弹一次非致命提示
                 result.notice.takeIf { it.isNotBlank() }?.let { SnackbarController.show(it) }
                 uiState = ResolveUiState.Video(result)
+                recordHistory(
+                    link = link.url,
+                    platform = result.platform.name,
+                    title = result.title,
+                    success = true
+                )
             } catch (e: VideoParseException) {
-                uiState = ResolveUiState.Error(e.userMessage())
+                val message = e.userMessage()
+                uiState = ResolveUiState.Error(message)
+                // ★ 失败提示同时走「事件」通道（SnackbarController）：uiState 只是状态值，
+                //   同一链接连续解析两次、两次都失败时状态完全相同 → 页面不会产生任何新反馈，
+                //   用户看到的就是「第二次没提示」。事件带自增 seq，每次都会弹。
+                SnackbarController.show(message)
+                // 错误码直接用现有的 VideoParseErrorKind（BLOCKED / NOT_FOUND / NETWORK / UNSUPPORTED / UNKNOWN）
+                recordHistory(
+                    link = link.url,
+                    platform = link.platform.name,
+                    title = "",
+                    success = false,
+                    errorCode = e.kind.name,
+                    errorText = message
+                )
             } catch (e: Exception) {
-                uiState = ResolveUiState.Error(AppStrings.get(R.string.rs_parse_failed_retry))
+                val message = AppStrings.get(R.string.rs_parse_failed_retry)
+                uiState = ResolveUiState.Error(message)
+                SnackbarController.show(message)
+                recordHistory(
+                    link = link.url,
+                    platform = link.platform.name,
+                    title = "",
+                    success = false,
+                    errorCode = ParseHistoryEntity.CODE_PARSE_FAILED,
+                    errorText = message
+                )
             }
         }
     }
@@ -1280,8 +1369,13 @@ class ResolveViewModel(
         return "${base}_${index}.$ext"
     }
 
-    /** 开始解析：链接 → token →（密码）→ 根目录列表 */
-    fun startResolve(link: String, pwd: String?) {
+    /**
+     * 开始解析：链接 → token →（密码）→ 根目录列表。
+     *
+     * @param keepHistory 是否写入解析历史（「收藏与历史」页）。默认 true；**应用更新包的兜底解析**
+     *   （[fallbackToResolve]）传 false —— 那不是用户主动解析的链接，不该占历史。
+     */
+    fun startResolve(link: String, pwd: String?, keepHistory: Boolean = true) {
         currentLink = link
         currentPwd = pwd
         // GitHub 链接统一识别：仓库 / 账号 / 文件直链 → GitHub 解析流程。
@@ -1332,7 +1426,21 @@ class ResolveViewModel(
             val parsed = ShareLinkParser.parse(effectiveLink)
             if (parsed == null) {
                 // 口令服务给不出结果时，把最近一次服务的具体原因带出去，而不是只报“无法识别”。
-                uiState = ResolveUiState.Error(commandError ?: AppStrings.get(R.string.rs_unrecognized_link))
+                val message = commandError ?: AppStrings.get(R.string.rs_unrecognized_link)
+                uiState = ResolveUiState.Error(message)
+                SnackbarController.show(message)
+                // 网盘 / 视频 / GitHub 三种识别全没命中：记一条失败历史
+                // （链接存原文，用户点回来还是同一段口令 / 分享文案，可再试一次）
+                if (keepHistory) {
+                    recordHistory(
+                        link = link,
+                        platform = "",
+                        title = "",
+                        success = false,
+                        errorCode = ParseHistoryEntity.CODE_UNRECOGNIZED,
+                        errorText = message
+                    )
+                }
                 return@launch
             }
             // 口令已换成真实分享链接：收藏 / 复制 / 重新解析都用它，而不是原始口令
@@ -1353,14 +1461,36 @@ class ResolveViewModel(
                     currentDirFid = currentDefaultDirFid()
                     dirStack.clear()
                     pathNames = emptyList()
+                    if (keepHistory) {
+                        recordHistory(
+                            link = effectiveLink,
+                            platform = parsed.platform.name,
+                            title = s.title,
+                            success = true
+                        )
+                    }
                     loadFiles(s, currentDirFid, credential, repo)
                 }
                 .onFailure { e ->
                     val msg = e.message ?: AppStrings.get(R.string.rs_parse_failed)
                     // 游客模式失败时补一句可执行的引导，而不是只抛服务端原文
-                    uiState = ResolveUiState.Error(
+                    val message =
                         if (isGuest) AppStrings.get(R.string.rs_guest_retry_hint, msg, platformName()) else msg
-                    )
+                    uiState = ResolveUiState.Error(message)
+                    SnackbarController.show(message)
+                    if (keepHistory) {
+                        recordHistory(
+                            link = effectiveLink,
+                            platform = parsed.platform.name,
+                            title = "",
+                            success = false,
+                            // 错误码用异常类名（如 QuarkApiException / IOException），排查时能直接对应到代码位置
+                            errorCode = e.javaClass.simpleName.ifBlank {
+                                ParseHistoryEntity.CODE_PARSE_FAILED
+                            },
+                            errorText = message
+                        )
+                    }
                 }
         }
     }
@@ -1443,7 +1573,8 @@ class ResolveViewModel(
     private fun fallbackToResolve(link: String, pwd: String?, error: String? = null) {
         updateFallbackToResolve = true
         if (!error.isNullOrBlank()) downloadError = error
-        startResolve(link, pwd)
+        // 应用更新包取链失败 / 不支持时的兜底解析：不是用户主动解析的链接，不写解析历史
+        startResolve(link, pwd, keepHistory = false)
     }
 
     // ---------- GitHub 平台入口与导航 ----------
@@ -1471,22 +1602,45 @@ class ResolveViewModel(
             uiState = ResolveUiState.Loading
             when (linkType) {
                 is GitHubLinkType.Repository -> {
-                    currentLink = "https://github.com/${linkType.owner}/${linkType.repo}"
+                    val repoUrl = "https://github.com/${linkType.owner}/${linkType.repo}"
+                    currentLink = repoUrl
                     val repo = githubApi?.getRepo(linkType.owner, linkType.repo)
                     if (repo == null) {
-                        uiState = ResolveUiState.Error(AppStrings.get(R.string.rs_repo_info_failed, linkType.owner, linkType.repo))
+                        val message = AppStrings.get(R.string.rs_repo_info_failed, linkType.owner, linkType.repo)
+                        uiState = ResolveUiState.Error(message)
+                        recordHistory(
+                            link = repoUrl,
+                            platform = SharePlatform.GITHUB.name,
+                            title = "",
+                            success = false,
+                            errorCode = ParseHistoryEntity.CODE_PARSE_FAILED,
+                            errorText = message
+                        )
                         return@launch
                     }
                     session = ShareSession(shareId = "github:${repo.fullName}", stoken = "", title = repo.fullName)
                     currentGitHubRepo = repo
                     currentDirFid = "github:root"
+                    recordHistory(
+                        link = repoUrl,
+                        platform = SharePlatform.GITHUB.name,
+                        title = repo.fullName,
+                        success = true
+                    )
                     loadGitHubRoot()
                 }
                 is GitHubLinkType.Account -> {
-                    currentLink = "https://github.com/${linkType.owner}"
+                    val ownerUrl = "https://github.com/${linkType.owner}"
+                    currentLink = ownerUrl
                     session = ShareSession(shareId = "github:user:${linkType.owner}", stoken = "", title = linkType.owner)
                     currentGitHubOwner = linkType.owner
                     currentDirFid = "github:account_root"
+                    recordHistory(
+                        link = ownerUrl,
+                        platform = SharePlatform.GITHUB.name,
+                        title = linkType.owner,
+                        success = true
+                    )
                     loadGitHubAccountRepos(firstPage = true)
                 }
                 is GitHubLinkType.DirectFile -> {
@@ -1921,6 +2075,7 @@ class ResolveViewModel(
         downloadLink = null
         currentLink = null
         currentPwd = null
+        currentVideoLink = null
         pathNames = emptyList()
         // 重置 GitHub 平台状态
         currentGitHubRepo = null
@@ -1950,6 +2105,37 @@ class ResolveViewModel(
                     title = resolvedTitle,
                     platform = currentPlatform.name,
                     pwd = currentPwd.orEmpty(),
+                    category = cat
+                )
+            )
+            SnackbarController.show(AppStrings.get(R.string.rs_bookmarked_to, cat))
+        }
+    }
+
+    /**
+     * 将**当前视频/图文作品**收藏到指定分类（「收藏与历史」支持媒体链接）。
+     *
+     * 与 [addCurrentToBookmark] 分开：视频作品没有提取码、平台是 [VideoPlatform]（不是 SharePlatform），
+     * 链接取 [currentVideoLink]（[startVideoResolve] 识别出的规范链接，不是用户粘贴的整段文案）。
+     * 存的 `platform` 是视频平台枚举名，收藏列表据此显示平台名并标成「媒体」。
+     */
+    fun addVideoToBookmark(title: String, category: String) {
+        val link = currentVideoLink?.takeIf { it.isNotBlank() }
+        if (link == null) {
+            SnackbarController.show(AppStrings.get(R.string.rs_missing_link))
+            return
+        }
+        val result = (uiState as? ResolveUiState.Video)?.result
+        val cat = category.ifBlank { BookmarkEntity.DEFAULT_CATEGORY }
+        val resolvedTitle = title.ifBlank { result?.title.orEmpty() }
+        val platform = result?.platform?.name.orEmpty()
+        viewModelScope.launch {
+            bookmarkDao.insert(
+                BookmarkEntity(
+                    link = link,
+                    title = resolvedTitle,
+                    platform = platform,
+                    pwd = "",
                     category = cat
                 )
             )
@@ -2500,7 +2686,9 @@ class ResolveViewModel(
         /** 视频解析仓库；null 时视频解析不可用（入口自动回退网盘/GitHub 流程） */
         private val videoParseRepository: VideoParseRepository? = null,
         /** 网盘插件解析仓库；null 时全部走内置 Kotlin 仓库（未装插件时的既有行为） */
-        private val pluginDriveRepository: PluginDriveResolveRepository? = null
+        private val pluginDriveRepository: PluginDriveResolveRepository? = null,
+        /** 解析历史 DAO；null 时不记历史（单测 / 未接数据库） */
+        private val parseHistoryDao: ParseHistoryDao? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2526,7 +2714,8 @@ class ResolveViewModel(
                 detailedNamingProvider,
                 batchFolderProvider,
                 videoParseRepository,
-                pluginDriveRepository
+                pluginDriveRepository,
+                parseHistoryDao
             ) as T
         }
     }

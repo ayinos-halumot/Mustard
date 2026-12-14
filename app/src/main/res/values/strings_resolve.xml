@@ -165,7 +165,7 @@
     <string name="rs_preview_response_empty">响应没有内容</string>
 
     <!-- 收藏 -->
-    <string name="rs_bookmarks_title">收藏网盘链接</string>
+    <string name="rs_bookmarks_title">收藏与历史</string>
     <string name="rs_add_bookmark">添加收藏</string>
     <string name="rs_link_copied">链接已复制</string>
     <string name="rs_all">全部</string>
@@ -190,6 +190,18 @@
     <string name="rs_color_block_text">色块文字</string>
     <string name="rs_color_block_auto">留空则自动取标题前 %1$d 个字</string>
     <string name="rs_save">保存</string>
+    <!-- 收藏与历史：分页 -->
+    <string name="rs_tab_bookmarks">收藏</string>
+    <string name="rs_tab_history">历史</string>
+    <!-- 收藏与历史：解析历史 -->
+    <string name="rs_no_history">还没有解析记录</string>
+    <string name="rs_no_history_hint">解析过的链接会自动记录在这里，最多保留 200 条，点一条可再解析一次</string>
+    <string name="rs_history_clear">清空历史</string>
+    <string name="rs_history_clear_confirm">确定清空全部解析记录？清空后无法恢复。</string>
+    <string name="rs_history_deleted">已删除该条记录</string>
+    <string name="rs_history_cleared">已清空解析记录</string>
+    <string name="rs_history_success">解析成功</string>
+    <string name="rs_history_failed">解析失败</string>
 
     <!-- 引导页 -->
     <string name="rs_app_name">芥子</string>

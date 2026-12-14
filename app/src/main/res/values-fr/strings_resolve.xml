@@ -164,7 +164,7 @@
     <string name="rs_preview_response_empty">La réponse est vide</string>
 
     <!-- Favoris -->
-    <string name="rs_bookmarks_title">Liens en favoris</string>
+    <string name="rs_bookmarks_title">Favoris et historique</string>
     <string name="rs_add_bookmark">Ajouter un favori</string>
     <string name="rs_link_copied">Lien copié</string>
     <string name="rs_all">Tout</string>
@@ -189,6 +189,18 @@
     <string name="rs_color_block_text">Texte de la tuile</string>
     <string name="rs_color_block_auto">Laissez vide pour utiliser les %1$d premiers caractères du titre</string>
     <string name="rs_save">Enregistrer</string>
+    <!-- Favoris et historique : onglets -->
+    <string name="rs_tab_bookmarks">Favoris</string>
+    <string name="rs_tab_history">Historique</string>
+    <!-- Favoris et historique : historique d\'analyse -->
+    <string name="rs_no_history">Aucun historique d\'analyse</string>
+    <string name="rs_no_history_hint">Les liens analysés sont enregistrés ici automatiquement, jusqu\'à 200 entrées. Touchez-en un pour relancer l\'analyse</string>
+    <string name="rs_history_clear">Effacer l\'historique</string>
+    <string name="rs_history_clear_confirm">Effacer tout l\'historique d\'analyse ? Cette action est irréversible.</string>
+    <string name="rs_history_deleted">Entrée supprimée</string>
+    <string name="rs_history_cleared">Historique effacé</string>
+    <string name="rs_history_success">Analyse réussie</string>
+    <string name="rs_history_failed">Échec de l\'analyse</string>
 
     <!-- Onboarding -->
     <string name="rs_app_name">Mustard</string>

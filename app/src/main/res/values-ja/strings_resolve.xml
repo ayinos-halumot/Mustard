@@ -164,7 +164,7 @@
     <string name="rs_preview_response_empty">応答に内容がありません</string>
 
     <!-- ブックマーク -->
-    <string name="rs_bookmarks_title">ブックマークしたリンク</string>
+    <string name="rs_bookmarks_title">お気に入りと履歴</string>
     <string name="rs_add_bookmark">ブックマークを追加</string>
     <string name="rs_link_copied">リンクをコピーしました</string>
     <string name="rs_all">すべて</string>
@@ -189,6 +189,18 @@
     <string name="rs_color_block_text">タイル文字</string>
     <string name="rs_color_block_auto">空欄の場合はタイトルの先頭 %1$d 文字を使用</string>
     <string name="rs_save">保存</string>
+    <!-- お気に入りと履歴：タブ -->
+    <string name="rs_tab_bookmarks">お気に入り</string>
+    <string name="rs_tab_history">履歴</string>
+    <!-- お気に入りと履歴：解析履歴 -->
+    <string name="rs_no_history">解析履歴はまだありません</string>
+    <string name="rs_no_history_hint">解析したリンクはここに自動で記録されます（最大 200 件）。タップすると再解析できます</string>
+    <string name="rs_history_clear">履歴を消去</string>
+    <string name="rs_history_clear_confirm">解析履歴をすべて消去しますか？元に戻せません。</string>
+    <string name="rs_history_deleted">この記録を削除しました</string>
+    <string name="rs_history_cleared">解析履歴を消去しました</string>
+    <string name="rs_history_success">解析成功</string>
+    <string name="rs_history_failed">解析失敗</string>
 
     <!-- オンボーディング -->
     <string name="rs_app_name">Mustard</string>

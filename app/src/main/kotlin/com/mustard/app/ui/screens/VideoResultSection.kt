@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.MusicNote
@@ -137,6 +138,13 @@ fun VideoResultSection(
     onDownloadAll: () -> Unit,
     onDownloadSelected: (List<VideoMedia>) -> Unit,
     onBack: () -> Unit,
+    /**
+     * 顶栏「收藏」入口（收藏「收藏与历史」页的收藏分页）。
+     *
+     * null = 不显示入口（未接收藏的表 / 预览等场景）。媒体链接以前在结果页没有任何收藏入口，
+     * 而收藏页又只认网盘链接 —— 两处一起补上，媒体链接才真正「存得下、点得开」。
+     */
+    onBookmark: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     // 空直链的图片既预览不了也下载不了：直接不算数，否则格子里是个灰块、还会把下标算歪
@@ -192,7 +200,7 @@ fun VideoResultSection(
                         }
                     )
                 } else {
-                    VideoResultTopBar(result = result, onBack = onBack)
+                    VideoResultTopBar(result = result, onBack = onBack, onBookmark = onBookmark)
                 }
 
                 GroupedMediaContent(
@@ -244,9 +252,13 @@ fun VideoResultSection(
     }
 }
 
-/** 顶栏：返回 + 平台徽标 + 平台名 + 标题（固定不滚动，返回入口始终可见） */
+/** 顶栏：返回 + 平台徽标 + 平台名 + 标题 + 收藏（固定不滚动，返回入口始终可见） */
 @Composable
-private fun VideoResultTopBar(result: VideoParseResult, onBack: () -> Unit) {
+private fun VideoResultTopBar(
+    result: VideoParseResult,
+    onBack: () -> Unit,
+    onBookmark: (() -> Unit)? = null
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -277,6 +289,15 @@ private fun VideoResultTopBar(result: VideoParseResult, onBack: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+        if (onBookmark != null) {
+            IconButton(onClick = onBookmark) {
+                Icon(
+                    imageVector = Icons.Outlined.BookmarkAdd,
+                    contentDescription = stringResource(R.string.rs_add_to_bookmark),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 }

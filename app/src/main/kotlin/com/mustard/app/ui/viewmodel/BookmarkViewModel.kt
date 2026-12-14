@@ -24,8 +24,11 @@ import androidx.lifecycle.viewModelScope
 import com.mustard.app.R
 import com.mustard.app.data.db.BookmarkDao
 import com.mustard.app.data.db.BookmarkEntity
+import com.mustard.app.data.db.ParseHistoryDao
+import com.mustard.app.data.db.ParseHistoryEntity
 import com.mustard.app.ui.SnackbarController
 import com.mustard.app.util.AppStrings
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -33,9 +36,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * 网盘链接收藏 ViewModel：收藏列表（Room Flow → StateFlow）+ 分类合并 + CRUD。
+ * 「收藏与历史」ViewModel：收藏列表（Room Flow → StateFlow）+ 分类合并 + CRUD，外加解析历史。
+ *
+ * 两块数据来自**两张表**（`bookmark` / `parse_history`），互不影响：
+ * 收藏是用户主动存的、能分类能上主页；历史是解析动作自动留的、只保留最近 N 条。
  */
-class BookmarkViewModel(private val dao: BookmarkDao) : ViewModel() {
+class BookmarkViewModel(
+    private val dao: BookmarkDao,
+    /** 解析历史 DAO；null = 未接数据库（按空列表处理，界面照常可用） */
+    private val historyDao: ParseHistoryDao? = null
+) : ViewModel() {
 
     val bookmarks: StateFlow<List<BookmarkEntity>> = dao.observeAll()
         .stateIn(
@@ -60,6 +70,15 @@ class BookmarkViewModel(private val dao: BookmarkDao) : ViewModel() {
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = BookmarkEntity.PRESET_CATEGORIES
         )
+
+    /** 解析历史（最近 [ParseHistoryEntity.MAX_ENTRIES] 条，按时间倒序） */
+    val history: StateFlow<List<ParseHistoryEntity>> =
+        (historyDao?.observeRecent(ParseHistoryEntity.MAX_ENTRIES) ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
 
     fun addBookmark(
         link: String,
@@ -102,6 +121,24 @@ class BookmarkViewModel(private val dao: BookmarkDao) : ViewModel() {
         }
     }
 
+    /** 删除单条解析记录 */
+    fun deleteHistory(id: Long) {
+        val history = historyDao ?: return
+        viewModelScope.launch {
+            history.delete(id)
+            SnackbarController.show(AppStrings.get(R.string.rs_history_deleted))
+        }
+    }
+
+    /** 清空全部解析记录（调用方负责二次确认） */
+    fun clearHistory() {
+        val history = historyDao ?: return
+        viewModelScope.launch {
+            history.clear()
+            SnackbarController.show(AppStrings.get(R.string.rs_history_cleared))
+        }
+    }
+
     /** 添加 / 移除主页快捷方式 */
     fun setHomePinned(id: Long, pinned: Boolean) {
         viewModelScope.launch {
@@ -130,11 +167,14 @@ class BookmarkViewModel(private val dao: BookmarkDao) : ViewModel() {
         }
     }
 
-    class Factory(private val dao: BookmarkDao) : ViewModelProvider.Factory {
+    class Factory(
+        private val dao: BookmarkDao,
+        private val historyDao: ParseHistoryDao? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(BookmarkViewModel::class.java))
-            return BookmarkViewModel(dao) as T
+            return BookmarkViewModel(dao, historyDao) as T
         }
     }
 }
