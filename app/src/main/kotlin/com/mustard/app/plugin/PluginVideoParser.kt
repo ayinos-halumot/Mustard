@@ -125,9 +125,39 @@ object PluginVideoParser {
             title = payload.optString("title").ifBlank { meta.optString("title") },
             author = meta.optString("author"),
             authorId = meta.optString("authorId"),
+            avatar = meta.optString("avatar"),
             cover = payload.optString("cover").ifBlank { medias.firstOrNull()?.thumbnail.orEmpty() },
+            text = meta.optString("text"),
+            // 发布时刻：插件在 meta.timestamp 里给 epoch 秒（部分插件给毫秒，这里统一归一到秒）。
+            // 没有它，下载文件名与结果页的「发布日期」就是空的（原版解析器每个平台都填了）。
+            timestampSeconds = timestampSecondsOf(meta),
             medias = medias,
             notice = payload.optString("notice")
         )
+    }
+
+    /**
+     * 从插件 meta 里取发布时间并归一到 **秒**。
+     *
+     * 兼容几种常见写法：timestamp / pubdate / createTime / created_at / time，
+     * 数值超过 1e11 视为毫秒（2013 年以后的毫秒时间戳都大于这个量级），整除 1000。
+     */
+    private fun timestampSecondsOf(meta: JSONObject): Long {
+        val keys = listOf(
+            "timestamp", "timestampSeconds", "pubdate", "pubDate",
+            "createTime", "created_at", "taken_at_timestamp", "time", "date"
+        )
+        for (k in keys) {
+            if (!meta.has(k)) continue
+            val raw = meta.opt(k)
+            val v = when (raw) {
+                is Number -> raw.toLong()
+                is String -> raw.trim().toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            if (v <= 0L) continue
+            return if (v > 100_000_000_000L) v / 1000L else v
+        }
+        return 0L
     }
 }
