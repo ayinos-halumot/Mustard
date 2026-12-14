@@ -186,10 +186,7 @@ object PluginRepo {
      */
     fun checkUpdate(context: Context, pluginId: String): Result<UpdateCheck> = runCatching {
         val installed = PluginStore.get(pluginId) ?: error("插件未安装")
-        val urls = buildList {
-            PluginSources.all(context).forEach { if (it.enabled && it.url.isNotBlank()) add(it.url) }
-            sources(context).forEach { if (it.isNotBlank()) add(it) }
-        }.distinct()
+        val urls = indexUrls(context)
         if (urls.isEmpty()) error("没有启用的来源库")
 
         var best: Entry? = null
@@ -216,6 +213,102 @@ object PluginRepo {
             UpdateCheck(entry = hit, installedVersion = installed.version, sourceUrl = bestFrom)
         }
     }
+
+    // ---------------- 批量检查更新（进入插件页时用） ----------------
+
+    /**
+     * 批量检查的结果。
+     *
+     * - [updates]：有新版的那几个（pluginId → 检查结果，`entry` 不为 null）
+     * - [compared]：索引里**确实存在**的已装插件数（有新版 + 已是最新；用来算「已是最新 N 个」）
+     * - [okSources]：成功拉到的来源数（0 = 全挂了，调用方按「检查失败」处理）
+     */
+    data class BulkCheck(
+        val updates: Map<String, UpdateCheck>,
+        val compared: Int,
+        val okSources: Int
+    )
+
+    /**
+     * **每个来源只拉一次 index.json**，再拿它和本机已装插件逐个比对。
+     *
+     * ★ 为什么不复用 [checkUpdate]：那个是「一个插件查一遍所有来源」，列表里 20 个插件就是
+     *   20 × N 次请求；进页面自动检查必须反过来 —— 先按来源把索引拉全（N 次请求），
+     *   之后全是本地 Map 比对，与插件数量无关。
+     *
+     * @param onlyIds 只看这些插件（不传 = 全部已装插件）
+     * @param onlySource 只查这一个来源（来源库卡片「检查并更新」用）
+     */
+    fun checkUpdatesBulk(
+        context: Context,
+        onlyIds: Set<String>? = null,
+        onlySource: String? = null
+    ): Result<BulkCheck> = runCatching {
+        val installed = PluginStore.all().filter { onlyIds == null || it.id in onlyIds }
+        if (installed.isEmpty()) return@runCatching BulkCheck(emptyMap(), 0, 0)
+
+        val urls = if (onlySource.isNullOrBlank()) indexUrls(context) else listOf(onlySource)
+        if (urls.isEmpty()) error("没有启用的来源库")
+
+        // ↓ 这段循环体是唯一的网络访问：每个 url 只 fetchIndex 一次，结果并进本地索引
+        val index = HashMap<String, Entry>()
+        val from = HashMap<String, String>()
+        var okCount = 0
+        var lastError: Throwable? = null
+        urls.distinct().forEach { url ->
+            fetchIndex(url).onSuccess { list ->
+                okCount++
+                list.forEach { e ->
+                    val cur = index[e.id]
+                    if (cur == null || e.version > cur.version) {
+                        index[e.id] = e
+                        from[e.id] = url
+                    }
+                }
+            }.onFailure { lastError = it }
+        }
+        if (okCount == 0) error("来源库不可用（${lastError?.message ?: "网络错误"}）")
+
+        val updates = LinkedHashMap<String, UpdateCheck>()
+        var compared = 0
+        installed.forEach { p ->
+            val hit = index[p.id] ?: return@forEach
+            compared++
+            if (hit.version > p.version) {
+                updates[p.id] = UpdateCheck(entry = hit, installedVersion = p.version, sourceUrl = from[hit.id].orEmpty())
+            }
+        }
+        BulkCheck(updates = updates, compared = compared, okSources = okCount)
+    }
+
+    /** 要查哪些 index.json：新老两套来源记录取并集（新的只算启用中的），去重 */
+    private fun indexUrls(context: Context): List<String> = buildList {
+        PluginSources.all(context).forEach { if (it.enabled && it.url.isNotBlank()) add(it.url) }
+        sources(context).forEach { if (it.isNotBlank()) add(it) }
+    }.distinct()
+
+    // ---------------- 自动检查的节流（6 小时） ----------------
+
+    /** 自动检查更新的时间戳存在这里（键 [KEY_LAST_AT]） */
+    private const val UPDATE_PREFS = "plugin_update_check"
+    private const val KEY_LAST_AT = "lastAt"
+
+    /** 自动检查的最小间隔：6 小时（进插件页不为看列表而反复打来源库） */
+    const val UPDATE_INTERVAL_MS: Long = 6L * 60 * 60 * 1000
+
+    private fun updatePrefs(context: Context) =
+        context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+
+    /** 上次自动检查的时间戳；0 = 从没查过 */
+    fun lastUpdateCheckAt(context: Context): Long = updatePrefs(context).getLong(KEY_LAST_AT, 0L)
+
+    fun markUpdateChecked(context: Context, at: Long = System.currentTimeMillis()) {
+        updatePrefs(context).edit().putLong(KEY_LAST_AT, at).apply()
+    }
+
+    /** 距上次自动检查是否已满 [UPDATE_INTERVAL_MS]（失败也计时，避免网络不好时每进一次页面都重试） */
+    fun updateCheckDue(context: Context, now: Long = System.currentTimeMillis()): Boolean =
+        now - lastUpdateCheckAt(context) >= UPDATE_INTERVAL_MS
 
     private fun sha256(b: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }

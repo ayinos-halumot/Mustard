@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
@@ -157,6 +158,11 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     var settingsTarget by remember { mutableStateOf<PluginManifest?>(null) }
     // 正在「检查更新 / 更新安装」的插件 id：卡片按钮据此转圈并禁用，避免连点
     var checkingId by remember { mutableStateOf<String?>(null) }
+    /**
+     * 进页面自动检查出来的「有新版」的插件：pluginId → 检查结果。
+     * 卡片据此把 ⟳ 换成 ↑（主色），点一下才真正安装 —— 检查是静默的，不弹提示。
+     */
+    var pendingUpdates by remember { mutableStateOf<Map<String, PluginRepo.UpdateCheck>>(emptyMap()) }
 
     // 库内插件（进入某来源时加载）
     var entries by remember { mutableStateOf<List<PluginRepo.Entry>>(emptyList()) }
@@ -185,6 +191,71 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
         // 按用户拖拽过的顺序取：没排过的新插件会自动追加到末尾
         installed = PluginStore.allOrdered(context)
         installedVersion = installed.associate { it.id to it.version }
+    }
+
+    /**
+     * 安装自动检查/来源库检查发现的新版（卡片上的 ↑）。
+     *
+     * 跟 [checkUpdateFor] 的区别：这里**不再查一次** —— 版本信息在 [pendingUpdates] 里已经有了，
+     * 直接按记录下来的来源 [PluginRepo.UpdateCheck.sourceUrl] 下载安装（来源决定能不能用插件自带登录页）。
+     */
+    fun installPending(p: PluginManifest) {
+        val found = pendingUpdates[p.id] ?: return
+        val entry = found.entry ?: return
+        if (checkingId != null) return
+        checkingId = p.id
+        scope.launch {
+            val src = found.sourceUrl.ifBlank { PluginRepo.DEFAULT_INDEX }
+            val r = withContext(Dispatchers.IO) { PluginRepo.install(entry, src) }
+            checkingId = null
+            r.onSuccess { mf ->
+                // 装完就从「有新版」里摘掉，图标回到 ⟳
+                pendingUpdates = pendingUpdates - p.id
+                val warn = PluginRepo.lastWarning
+                toast("已更新到 v${mf.version}" + if (warn.isNotBlank()) "（$warn）" else "")
+            }.onFailure { toast("更新失败：${it.message}") }
+            refreshInstalled()
+        }
+    }
+
+    /**
+     * 来源库卡片的「检查并更新」：只查这一个来源（索引只拉一次），把有新版的全装上，
+     * 最后用一句 Snackbar 汇总（更新 2 个，已是最新 18 个）。跟卡片上的单插件操作不同，这个入口是**批量**的。
+     */
+    fun checkAndUpdateSource(src: PluginSource) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { PluginRepo.checkUpdatesBulk(context, onlySource = src.url) }
+            val bulk = r.getOrNull()
+            if (bulk == null) {
+                busy = false
+                toast("检查失败：${r.exceptionOrNull()?.message}")
+                return@launch
+            }
+            if (bulk.compared == 0) {
+                busy = false
+                toast("这个来源库里没有已安装的插件")
+                return@launch
+            }
+            var updated = 0
+            var failed = 0
+            bulk.updates.forEach { (id, found) ->
+                val entry = found.entry ?: return@forEach
+                val one = withContext(Dispatchers.IO) {
+                    PluginRepo.install(entry, found.sourceUrl.ifBlank { src.url })
+                }
+                if (one.isSuccess) {
+                    updated++
+                    pendingUpdates = pendingUpdates - id
+                } else {
+                    failed++
+                }
+            }
+            busy = false
+            refreshInstalled()
+            toast(updateSummaryText(updated, bulk.compared - bulk.updates.size, failed))
+        }
     }
 
     /**
@@ -217,6 +288,7 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     val warn = PluginRepo.lastWarning
                     toast("已更新到 v${mf.version}" + if (warn.isNotBlank()) "（$warn）" else "")
                 }.onFailure { toast("更新失败：${it.message}") }
+                pendingUpdates = pendingUpdates - p.id
                 refreshInstalled()
             }
         }
@@ -226,6 +298,14 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
         runCatching { PluginStore.init(context) }
         refreshInstalled()
         sources = PluginSources.all(context)
+        // ★ 进插件页自动检查更新：6 小时内只跑一次（时间戳 plugin_update_check/lastAt），
+        //   检查方式见 PluginRepo.checkUpdatesBulk —— **每个来源只拉一次索引**，不是每插件查一次。
+        //   无新版 / 检查失败一律静默：图标不变、不弹提示。
+        if (PluginRepo.updateCheckDue(context)) {
+            val bulk = withContext(Dispatchers.IO) { PluginRepo.checkUpdatesBulk(context) }
+            PluginRepo.markUpdateChecked(context)
+            bulk.onSuccess { pendingUpdates = it.updates }
+        }
     }
 
     fun loadSource(url: String, silent: Boolean = false) {
@@ -353,6 +433,7 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
 
                 route == Route.SOURCES -> SourceList(
                     sources = sources,
+                    busy = busy,
                     onToggle = { s, on ->
                         PluginSources.setEnabled(context, s.url, on)
                         sources = PluginSources.all(context)
@@ -367,11 +448,13 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     plugins = installed,
                     busy = busy,
                     checkingId = checkingId,
+                    pendingUpdates = pendingUpdates,
                     onInstallFile = { picker.launch(arrayOf("*/*")) },
                     onOpenSources = { route = Route.SOURCES },
                     onUninstall = { confirmUninstall = it },
                     onOpenSettings = { settingsTarget = it },
                     onCheckUpdate = { checkUpdateFor(it) },
+                    onUpdateNow = { installPending(it) },
                     onToast = toast,
                     onOrderChanged = { ids ->
                         PluginStore.saveOrder(context, ids)
@@ -447,6 +530,11 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     sheetTarget = null
                     detailUrl = target.url
                 }
+                // 只查这一个来源（索引拉一次），有新版的全装上，结果一句话汇总
+                OperationRow("检查并更新", Icons.Filled.ArrowUpward) {
+                    sheetTarget = null
+                    checkAndUpdateSource(target)
+                }
                 OperationRow("编辑来源库", Icons.Filled.Edit) {
                     sheetTarget = null
                     showEdit = target
@@ -484,11 +572,13 @@ private fun InstalledList(
     plugins: List<PluginManifest>,
     busy: Boolean,
     checkingId: String?,
+    pendingUpdates: Map<String, PluginRepo.UpdateCheck>,
     onInstallFile: () -> Unit,
     onOpenSources: () -> Unit,
     onUninstall: (PluginManifest) -> Unit,
     onOpenSettings: (PluginManifest) -> Unit,
     onCheckUpdate: (PluginManifest) -> Unit,
+    onUpdateNow: (PluginManifest) -> Unit,
     onOrderChanged: (List<String>) -> Unit,
     onToast: (String) -> Unit
 ) {
@@ -700,7 +790,10 @@ private fun InstalledList(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     Column {
-                        // 主行：拖拽手柄 + 图标 + 名称/版本 + 右侧图标按钮
+                        // 主行（从左到右，右侧三个按钮的顺序是用户定的，别改）：
+                        //   ☰ 拖动 · 图标 · 名称/副标题 · ⟳ 更新 · 🗑 卸载 · ⌄ 展开
+                        // ★ 齿轮（插件设置）已经从这里搬进展开面板：主行只有 3 个按钮后，
+                        //   名称区在 360dp 屏上从 ~48dp 回到 ~96dp，「哔哩哔哩」「123 云盘」不再被截断。
                         Row(
                             Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -713,38 +806,48 @@ private fun InstalledList(
                                 modifier = Modifier.padding(end = 2.dp).size(20.dp)
                             )
                             PluginIcon(p)
+                            // 名称与副标题都强制单行：副标题 `v6 · 解析` 折行会把整行顶高，也更容易挤掉名称
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        "v" + p.version,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        "  ·  " + if (p.type == PluginManifest.TYPE_DRIVE) "网盘" else "解析",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    p.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "v" + p.version + " · " +
+                                        (if (p.type == PluginManifest.TYPE_DRIVE) "网盘" else "解析"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            // 插件设置：只有声明了 settings 的插件才显示齿轮
-                            if (p.settings.isNotEmpty()) {
-                                IconButton(onClick = { onOpenSettings(p) }) {
-                                    Icon(Icons.Filled.Settings, contentDescription = "插件设置")
-                                }
-                            }
-                            // 检查更新：去来源库问这个插件有没有新版本，有就顺手装上（检查中显示转圈并禁用）
+                            // ⟳ 更新：进页面自动查过且有新版时换成 ↑（主色），点一下直接装；
+                            //   否则就是「检查更新」——去来源库问一次，有新版顺手装（检查中显示转圈并禁用）。
+                            val pending = pendingUpdates[p.id]
                             val checking = checkingId == p.id
-                            IconButton(onClick = { onCheckUpdate(p) }, enabled = !checking) {
-                                if (checking) {
-                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(Icons.Filled.Refresh, contentDescription = "检查更新")
+                            IconButton(
+                                onClick = { if (pending != null) onUpdateNow(p) else onCheckUpdate(p) },
+                                enabled = !checking
+                            ) {
+                                when {
+                                    checking -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    pending != null -> Icon(
+                                        Icons.Filled.ArrowUpward,
+                                        contentDescription = "有新版本 v${pending.entry?.version ?: ""}，点击更新",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    else -> Icon(Icons.Filled.Refresh, contentDescription = "检查更新")
                                 }
+                            }
+                            // 🗑 卸载：紧挨在 ⌄ 左边（用户指定的位置）
+                            IconButton(onClick = { onUninstall(p) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "卸载")
                             }
                             // ★ 主行**不放**「登录 / 注销」图标：这两个动作只在下面展开的账号列表里。
-                            //   这里的箭头只负责开合账号菜单，且「有账号内容才显示」（能登录、或已经有账号）。
+                            //   这里的箭头只负责开合账号菜单，且「有账号内容才显示」（能登录、或已经有账号）；
+                            //   它是主行最右边的按钮。
                             if (hasAccountMenu) {
                                 IconButton(onClick = { expandedId = if (expanded) null else p.id }) {
                                     Icon(
@@ -753,19 +856,17 @@ private fun InstalledList(
                                     )
                                 }
                             }
-                            IconButton(onClick = { onUninstall(p) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "卸载")
-                            }
                         }
 
                         // 展开：账号菜单（列表形式）
                         //   账号：xxx（当前）  [单选]
                         //   ─────────────
                         //   🔑 登录 / 添加账号
+                        //   ⚙ 插件设置（清单里声明了 settings 才有；从主行搬下来的）
                         //   ↪ 注销（有账号时才出现；点了清空本插件**全部**账号，二次确认）
                         if (expanded) {
                             HorizontalDivider()
-                            accounts.forEach { acc ->
+                            accounts.forEachIndexed { index, acc ->
                                 val isActive = acc.id == active
                                 Row(
                                     Modifier
@@ -784,7 +885,8 @@ private fun InstalledList(
                                         }
                                     )
                                     Text(
-                                        "账号：" + acc.label.ifBlank { "未命名" },
+                                        // 「video:XHS」这类备份迁移标记不能原样显示给用户看：兜底成「<插件名>账号 N」
+                                        "账号：" + readableAccountLabel(acc.label, p.name, index),
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -828,6 +930,13 @@ private fun InstalledList(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                                 )
+                            }
+                            // 插件设置：主行腾出位置后搬到这里（只有声明了 settings 的插件才有这一行）
+                            if (p.settings.isNotEmpty()) {
+                                AccountMenuRow(icon = Icons.Filled.Settings, label = "插件设置") {
+                                    expandedId = null
+                                    onOpenSettings(p)
+                                }
                             }
                             if (accounts.isNotEmpty()) {
                                 AccountMenuRow(
@@ -912,12 +1021,21 @@ private fun PluginIcon(p: PluginManifest) {
 @Composable
 private fun SourceList(
     sources: List<PluginSource>,
+    busy: Boolean,
     onToggle: (PluginSource, Boolean) -> Unit,
     onMenu: (PluginSource) -> Unit,
     onOpen: (PluginSource) -> Unit,
     onEmpty: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
+        // 「检查并更新」是批量下载安装，可能持续几秒：给一行进度反馈，别让用户以为没反应
+        if (busy) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+                Text("检查并更新中…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (sources.isEmpty()) {
             Text(
                 "还没有来源库。点右上角 + 添加一个 index.json 地址。",
@@ -1067,6 +1185,30 @@ private fun OperationRow(label: String, icon: androidx.compose.ui.graphics.vecto
 
 private fun fmtTime(ts: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ts))
+
+/**
+ * 备份导入时写进账号 label 的**原始平台标记**：`video:XHS` / `drive:quark` / `plugin:xxx`。
+ *
+ * 这些是指纹式的内部枚举名，不是给人看的账号名 —— 旧数据里存在，显示层必须兜底，
+ * 不能让用户在卡片里看见「账号：video:XHS」。
+ */
+private val RAW_ACCOUNT_LABEL = Regex("^(video|drive|plugin):.*", RegexOption.IGNORE_CASE)
+
+/**
+ * 账号行显示名：正常 label 原样用；空串或原始平台标记 → 退成「<插件名>账号 N」（N 从 1 起）。
+ *
+ * 只做显示兜底，**不改写**已存数据（写入侧规则见 `PluginGenericLogin.persist` /
+ * `AuthBackupManager.importYunxAccountsToPlugins`，新数据不会再产生这种 label）。
+ */
+private fun readableAccountLabel(label: String, pluginName: String, index: Int): String {
+    val raw = label.trim()
+    if (raw.isNotEmpty() && !RAW_ACCOUNT_LABEL.matches(raw)) return raw
+    return "${pluginName}账号 ${index + 1}"
+}
+
+/** 来源库「检查并更新」的汇总文案：更新 2 个，已是最新 18 个（失败 1 个） */
+private fun updateSummaryText(updated: Int, latest: Int, failed: Int): String =
+    "更新 $updated 个，已是最新 $latest 个" + if (failed > 0) "，失败 $failed 个" else ""
 
 // ---------------- 来源详情 ----------------
 

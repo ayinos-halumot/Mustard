@@ -607,11 +607,11 @@ object PluginGenericLogin {
      *   （手动填 Cookie 的入口就是这样——不能把令牌型平台上次登录拿到的 token 抹掉）。
      */
     private suspend fun persist(context: Context, plugin: PluginManifest, cookie: String, extra: JSONObject?) {
-        val label = AppStrings.get(R.string.lg_generic_account_label_for, plugin.name).ifBlank { plugin.name }
         val existing = PluginAccounts.active(context, plugin.id)
         val id = existing?.id ?: UUID.randomUUID().toString()
         val effectiveExtra = extra
             ?: runCatching { JSONObject(existing?.extra.orEmpty()) }.getOrDefault(JSONObject())
+        val label = accountLabelOf(plugin, effectiveExtra)
         PluginAccounts.upsert(
             context,
             plugin.id,
@@ -624,6 +624,23 @@ object PluginGenericLogin {
         )
         PluginAccounts.setActive(context, plugin.id, id)
         writeOriginalAccount(context, plugin.id, cookie, effectiveExtra)
+    }
+
+    /**
+     * 账号在卡片里的显示名（落库时算好存进 `label`）。
+     *
+     * 优先级：`extra.nickname`（登录接口 / 网页抽取到的昵称，最贴近用户自己的账号）→
+     * 清单里的 `login.account.label`（插件作者声明的叫法）→「<插件名>账号」。
+     *
+     * ★ 绝不写入 `video:XHS` / `drive:quark` 这类**备份迁移标记**：那是合库时用来分流平台的
+     *   内部前缀，写进 label 会让卡片显示「账号：video:XHS」（用户报的 bug 就是这个）。
+     */
+    private fun accountLabelOf(plugin: PluginManifest, extra: JSONObject): String {
+        val nickname = extra.optString("nickname").trim()
+        if (nickname.isNotBlank()) return nickname
+        val declared = plugin.login?.accountLabel.orEmpty().trim()
+        if (declared.isNotBlank()) return declared
+        return AppStrings.get(R.string.lg_generic_account_label_for, plugin.name).ifBlank { plugin.name }
     }
 
     /**

@@ -531,12 +531,37 @@ class AuthBackupManager(
                 pluginId,
                 com.mustard.app.plugin.PluginAccounts.Account(
                     id = "yunx_" + platform.replace(':', '_'),
-                    label = o.optString("nickname").ifBlank { platform },
+                    // ★ 不写 `video:XHS` 这种原始平台标记：那是备份里的分流前缀，不是账号名。
+                    //   卡片的账号行显示成「小红书账号」这类可读文案（显示层还有一道兜底）。
+                    label = o.optString("nickname").trim()
+                        .ifBlank { pluginAccountLabel(pluginId) },
                     cookie = cookie,
                     extra = extra
                 )
             )
         }
+    }
+
+    /**
+     * 迁移写入的账号名：「<插件中文名>账号」（如「小红书账号」）。
+     *
+     * 插件已装时直接用它的清单名（与卡片标题一致）；没装就用平台枚举的展示名兜底，
+     * 再不行退回插件 id —— 总之绝不把 `video:XHS` / `drive:` 这类前缀当账号名写进去。
+     */
+    private fun pluginAccountLabel(pluginId: String): String {
+        val name = com.mustard.app.plugin.PluginStore.get(pluginId)?.name?.trim().orEmpty()
+            .ifBlank {
+                when (pluginId) {
+                    "bilibili" -> VideoPlatform.BILIBILI.displayName
+                    "wechat-mp" -> VideoPlatform.WECHAT_MP.displayName
+                    "weibo" -> VideoPlatform.WEIBO.displayName
+                    "xiaohongshu" -> VideoPlatform.XHS.displayName
+                    "quark" -> "夸克网盘"
+                    "xunlei" -> "迅雷"
+                    else -> pluginId
+                }
+            }
+        return AppStrings.get(R.string.lg_generic_account_label_for, name).ifBlank { "$name账号" }
     }
 
 }
