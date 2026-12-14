@@ -163,6 +163,60 @@ object PluginRepo {
         else -> null
     }
 
+    // ---------------- 检查更新 ----------------
+
+    /**
+     * 「检查更新」的结果，三态靠 `entry` 是不是 null 区分：
+     * - `entry != null` → 有新版（[sourceUrl] 是它来自哪个 index.json，安装时要传给 [install] 记来源）
+     * - `entry == null` → 已是最新
+     * - 外层 [Result] 失败 → 一个来源都没拉到 / 插件没装；`message` 直接给用户看
+     */
+    data class UpdateCheck(
+        val entry: Entry?,
+        val installedVersion: Int,
+        val sourceUrl: String = ""
+    )
+
+    /**
+     * 去来源库查某个已装插件有没有新版本。
+     *
+     * 来源取两处并集：新的 [PluginSources]（卡片里能开关、能命名的那些，只算启用中的）和旧的
+     * [PluginRepo.sources] 字符串列表 —— 两套记录历史上并存，任一处有就能查到。
+     * 同一个 id 出现在多个库里时取版本号最大的那条。
+     */
+    fun checkUpdate(context: Context, pluginId: String): Result<UpdateCheck> = runCatching {
+        val installed = PluginStore.get(pluginId) ?: error("插件未安装")
+        val urls = buildList {
+            PluginSources.all(context).forEach { if (it.enabled && it.url.isNotBlank()) add(it.url) }
+            sources(context).forEach { if (it.isNotBlank()) add(it) }
+        }.distinct()
+        if (urls.isEmpty()) error("没有启用的来源库")
+
+        var best: Entry? = null
+        var bestFrom = ""
+        var okCount = 0
+        var lastError: Throwable? = null
+        urls.forEach { url ->
+            fetchIndex(url).onSuccess { list ->
+                okCount++
+                val hit = list.firstOrNull { it.id == pluginId } ?: return@onSuccess
+                if (best == null || hit.version > best!!.version) {
+                    best = hit
+                    bestFrom = url
+                }
+            }.onFailure { lastError = it }
+        }
+        // 一个都拉不到才算失败：来源挂了 vs 确实没有新版，用户看到的提示完全不同
+        if (okCount == 0) error("来源库不可用（${lastError?.message ?: "网络错误"}）")
+
+        val hit = best
+        if (hit == null || hit.version <= installed.version) {
+            UpdateCheck(entry = null, installedVersion = installed.version)
+        } else {
+            UpdateCheck(entry = hit, installedVersion = installed.version, sourceUrl = bestFrom)
+        }
+    }
+
     private fun sha256(b: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 

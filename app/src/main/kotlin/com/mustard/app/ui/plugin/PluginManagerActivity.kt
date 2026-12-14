@@ -4,11 +4,12 @@ import com.mustard.app.plugin.PluginAccounts
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExitToApp
-import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -71,6 +72,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,6 +82,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mustard.app.plugin.PluginCallLog
@@ -152,6 +155,8 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     var sheetTarget by remember { mutableStateOf<PluginSource?>(null) }
     // 正在编辑设置项的插件（null = 关闭）
     var settingsTarget by remember { mutableStateOf<PluginManifest?>(null) }
+    // 正在「检查更新 / 更新安装」的插件 id：卡片按钮据此转圈并禁用，避免连点
+    var checkingId by remember { mutableStateOf<String?>(null) }
 
     // 库内插件（进入某来源时加载）
     var entries by remember { mutableStateOf<List<PluginRepo.Entry>>(emptyList()) }
@@ -180,6 +185,41 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
         // 按用户拖拽过的顺序取：没排过的新插件会自动追加到末尾
         installed = PluginStore.allOrdered(context)
         installedVersion = installed.associate { it.id to it.version }
+    }
+
+    /**
+     * 检查更新（卡片右上的刷新按钮）：去来源库查这个 id 有没有新版本，有就顺手装。
+     *
+     * 状态机（[checkingId] 同时当锁用，整个「查 + 装」期间按钮转圈并禁用）：
+     * 空闲 → 检查中 → `已是最新 vN` / `正在更新到 vM…` → `已更新到 vM`；任何一步失败 → `检查失败：…` / `更新失败：…`
+     */
+    fun checkUpdateFor(p: PluginManifest) {
+        if (checkingId != null) return
+        checkingId = p.id
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { PluginRepo.checkUpdate(context, p.id) }
+            r.onFailure {
+                checkingId = null
+                toast("检查失败：${it.message}")
+            }.onSuccess { res ->
+                val entry = res.entry
+                if (entry == null) {
+                    checkingId = null
+                    toast("已是最新 v${res.installedVersion}")
+                    return@onSuccess
+                }
+                toast("正在更新到 v${entry.version}…")
+                // 装的时候带上「这个条目来自哪个 index.json」：插件来源决定能不能用自带登录页
+                val src = res.sourceUrl.ifBlank { PluginRepo.DEFAULT_INDEX }
+                val inst = withContext(Dispatchers.IO) { PluginRepo.install(entry, src) }
+                checkingId = null
+                inst.onSuccess { mf ->
+                    val warn = PluginRepo.lastWarning
+                    toast("已更新到 v${mf.version}" + if (warn.isNotBlank()) "（$warn）" else "")
+                }.onFailure { toast("更新失败：${it.message}") }
+                refreshInstalled()
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -326,10 +366,13 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                     refreshKey = refreshKey,
                     plugins = installed,
                     busy = busy,
+                    checkingId = checkingId,
                     onInstallFile = { picker.launch(arrayOf("*/*")) },
                     onOpenSources = { route = Route.SOURCES },
                     onUninstall = { confirmUninstall = it },
                     onOpenSettings = { settingsTarget = it },
+                    onCheckUpdate = { checkUpdateFor(it) },
+                    onToast = toast,
                     onOrderChanged = { ids ->
                         PluginStore.saveOrder(context, ids)
                         refreshInstalled()
@@ -440,21 +483,29 @@ private fun InstalledList(
     refreshKey: Int,
     plugins: List<PluginManifest>,
     busy: Boolean,
+    checkingId: String?,
     onInstallFile: () -> Unit,
     onOpenSources: () -> Unit,
     onUninstall: (PluginManifest) -> Unit,
     onOpenSettings: (PluginManifest) -> Unit,
-    onOrderChanged: (List<String>) -> Unit
+    onCheckUpdate: (PluginManifest) -> Unit,
+    onOrderChanged: (List<String>) -> Unit,
+    onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
     var expandedId by remember { mutableStateOf<String?>(null) }
+    // 等二次确认的插件：注销 = 清空这个插件的**全部**账号（见卡片里的「注销」行）
+    var logoutTarget by remember { mutableStateOf<PluginManifest?>(null) }
+    // 账号表存在 SharedPreferences 里，本地改动（切换 / 删除账号 / 注销）不会自己触发重组，改一次 +1
+    var accountTick by remember { mutableStateOf(0) }
 
     // 搜索关键词（匹配插件名 / id / 描述，忽略大小写）
     var query by remember { mutableStateOf("") }
 
     // 显示顺序：拖拽时就地重排（列表立刻跟手），松手再交给 PluginStore 落盘
     var order by remember { mutableStateOf(plugins) }
-    LaunchedEffect(plugins.map { it.id }) { order = plugins }
+    // key 用整份清单而不是 id 列表：只换版本号时 id 不变，用 id 会让卡片一直显示升级前的 vN
+    LaunchedEffect(plugins) { order = plugins }
 
     val listState = rememberLazyListState()
     var draggingId by remember { mutableStateOf<String?>(null) }
@@ -472,9 +523,12 @@ private fun InstalledList(
         if (persist) onOrderChanged(order.map { it.id })
     }
 
-    /** 手指纵向位移 → 判断落在哪张卡片上 → 两张交换，视觉上跟手 */
-    fun dragBy(id: String, dy: Float) {
-        dragOffset += dy
+    /**
+     * 按当前 [dragOffset] 重算目标槽位：被拖卡片的**视觉中心**落在哪张卡片上，就把它挪到那个下标。
+     *
+     * 手指拖动和「边缘自动滚动」都调它 —— 列表滚过之后位移要重算，否则滚出屏幕就没法继续往远处拖。
+     */
+    fun reorderAround(id: String) {
         val from = order.indexOfFirst { it.id == id }
         if (from < 0) return
         val infos = listState.layoutInfo.visibleItemsInfo
@@ -492,6 +546,59 @@ private fun InstalledList(
         order = moved
         // 换到新槽位后把位移补回来，卡片不会跳
         dragOffset += (current.offset - hovered.offset).toFloat()
+    }
+
+    /** 手指纵向位移 → 交给 [reorderAround] 判断要不要换位，视觉上跟手 */
+    fun dragBy(id: String, dy: Float) {
+        dragOffset += dy
+        reorderAround(id)
+    }
+
+    // ---------------- 拖到边缘自动滚动 ----------------
+    // 被拖卡片的视觉中心进入可视区上/下 72dp 内就开始滚；越贴边越快，每帧 4dp → 18dp 线性变化。
+    // 每帧走 withFrameMillis（不是 animateScroll）：离开边缘 step 归零即停，松手 draggingId 变 null
+    // 时 LaunchedEffect 被取消，因此不留惯性。滚动量会补回 dragOffset（卡片始终跟着手指），
+    // 补完立刻重新计算目标下标，所以滚出屏幕边缘后还能继续往远处拖。
+    val edgePx = with(LocalDensity.current) { 72.dp.toPx() }
+    val minStepPx = with(LocalDensity.current) { 4.dp.toPx() }
+    val maxStepPx = with(LocalDensity.current) { 18.dp.toPx() }
+
+    /** 距边缘 [depth] 像素时每帧滚多少：0 → 最小 4dp，72dp → 最大 18dp */
+    fun edgeStep(depth: Float): Float {
+        val ratio = (depth / edgePx).coerceIn(0f, 1f)
+        return minStepPx + (maxStepPx - minStepPx) * ratio
+    }
+
+    val dragActive = draggingId != null
+    LaunchedEffect(dragActive) {
+        if (!dragActive) return@LaunchedEffect
+        val id = draggingId ?: return@LaunchedEffect
+        while (true) {
+            var step = 0f
+            withFrameMillis {
+                val info = listState.layoutInfo
+                val cur = info.visibleItemsInfo.firstOrNull { it.key?.toString() == id }
+                if (cur != null) {
+                    val center = cur.offset + cur.size / 2f + dragOffset
+                    val top = info.viewportStartOffset.toFloat()
+                    val bottom = info.viewportEndOffset.toFloat()
+                    step = when {
+                        center < top + edgePx -> -edgeStep(top + edgePx - center)
+                        center > bottom - edgePx -> edgeStep(center - bottom + edgePx)
+                        else -> 0f
+                    }
+                }
+            }
+            if (step != 0f) {
+                val consumed = listState.scrollBy(step)
+                if (consumed != 0f) {
+                    // 列表滚了，位移补回去，卡片才不会跑离手指
+                    dragOffset += consumed
+                    reorderAround(id)
+                }
+            }
+            if (draggingId == null) break
+        }
     }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -558,8 +665,14 @@ private fun InstalledList(
         items(shown, key = { it.id }) { p ->
                 @Suppress("UNUSED_EXPRESSION")
                 refreshKey
+                // 本地动过账号表（切换 / 删除 / 注销）也要重读一次
+                @Suppress("UNUSED_EXPRESSION")
+                accountTick
                 val accounts = PluginAccounts.accounts(context, p.id)
                 val active = PluginAccounts.activeId(context, p.id)
+                // 清单里声明了 login 才算「能登录」；已经有账号的（哪怕清单后来改过）也要能进菜单注销
+                val loginable = com.mustard.app.plugin.PluginLoginHostActivity.hasLogin(p)
+                val hasAccountMenu = loginable || accounts.isNotEmpty()
                 val expanded = expandedId == p.id
                 val dragging = draggingId == p.id
                 Card(
@@ -621,26 +734,22 @@ private fun InstalledList(
                                     Icon(Icons.Filled.Settings, contentDescription = "插件设置")
                                 }
                             }
-                            // 登录 / 注销（互斥显示）
-                            // ★ 没有原版登录页、plugin.json 里也没声明 login 的插件（微信 / 微博）不给登录入口：
-                            //   点开只会落到一个没有地址的通用 WebView，等于假入口。
-                            if (accounts.isEmpty()) {
-                                if (com.mustard.app.plugin.PluginLoginHostActivity.hasLogin(p)) {
-                                    IconButton(onClick = { startLogin(context, p) }) {
-                                        Icon(Icons.Filled.AccountCircle, contentDescription = "登录")
-                                    }
-                                }
-                            } else {
-                                IconButton(onClick = { PluginAccounts.clear(context, p.id) }) {
-                                    Icon(Icons.Filled.ExitToApp, contentDescription = "注销")
+                            // 检查更新：去来源库问这个插件有没有新版本，有就顺手装上（检查中显示转圈并禁用）
+                            val checking = checkingId == p.id
+                            IconButton(onClick = { onCheckUpdate(p) }, enabled = !checking) {
+                                if (checking) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Filled.Refresh, contentDescription = "检查更新")
                                 }
                             }
-                            // 更多账号 / 展开
-                            if (accounts.isNotEmpty()) {
+                            // ★ 主行**不放**「登录 / 注销」图标：这两个动作只在下面展开的账号列表里。
+                            //   这里的箭头只负责开合账号菜单，且「有账号内容才显示」（能登录、或已经有账号）。
+                            if (hasAccountMenu) {
                                 IconButton(onClick = { expandedId = if (expanded) null else p.id }) {
                                     Icon(
                                         if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                        contentDescription = "账号列表"
+                                        contentDescription = if (expanded) "收起账号菜单" else "展开账号菜单"
                                     )
                                 }
                             }
@@ -649,38 +758,113 @@ private fun InstalledList(
                             }
                         }
 
-                        // 展开：多账号列表（切换 / 删除 / 添加）
-                        if (expanded && accounts.isNotEmpty()) {
+                        // 展开：账号菜单（列表形式）
+                        //   账号：xxx（当前）  [单选]
+                        //   ─────────────
+                        //   🔑 登录 / 添加账号
+                        //   ↪ 注销（有账号时才出现；点了清空本插件**全部**账号，二次确认）
+                        if (expanded) {
                             HorizontalDivider()
                             accounts.forEach { acc ->
+                                val isActive = acc.id == active
                                 Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            PluginAccounts.setActive(context, p.id, acc.id)
+                                            accountTick++
+                                        },
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     RadioButton(
-                                        selected = acc.id == active,
-                                        onClick = { PluginAccounts.setActive(context, p.id, acc.id); expandedId = null }
+                                        selected = isActive,
+                                        onClick = {
+                                            PluginAccounts.setActive(context, p.id, acc.id)
+                                            accountTick++
+                                        }
                                     )
                                     Text(
-                                        acc.label,
+                                        "账号：" + acc.label.ifBlank { "未命名" },
                                         style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    IconButton(onClick = { PluginAccounts.remove(context, p.id, acc.id) }) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "删除账号")
+                                    if (isActive) {
+                                        Text(
+                                            "（当前）",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        PluginAccounts.remove(context, p.id, acc.id)
+                                        accountTick++
+                                    }) {
+                                        Icon(
+                                            Icons.Filled.Delete,
+                                            contentDescription = "删除账号",
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     }
                                 }
                             }
-                            TextButton(
-                                onClick = { startLogin(context, p) },
-                                modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                            ) { Text("添加账号") }
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            if (loginable) {
+                                AccountMenuRow(
+                                    icon = Icons.Filled.VpnKey,
+                                    label = if (accounts.isEmpty()) "登录" else "登录 / 添加账号"
+                                ) {
+                                    expandedId = null
+                                    startLogin(context, p)
+                                }
+                            } else {
+                                Text(
+                                    "该插件不支持登录",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                                )
+                            }
+                            if (accounts.isNotEmpty()) {
+                                AccountMenuRow(
+                                    icon = Icons.Filled.ExitToApp,
+                                    label = "注销（退出全部账号）",
+                                    danger = true
+                                ) { logoutTarget = p }
+                            }
                         }
                     }
                 }
             }
         }
+
+    // ---- 注销确认：清空这个插件的**全部**账号（只清当前账号等于没退出登录）----
+    logoutTarget?.let { p ->
+        val n = PluginAccounts.accounts(context, p.id).size
+        val count = if (n > 0) "（共 $n 个）" else ""
+        AlertDialog(
+            onDismissRequest = { logoutTarget = null },
+            title = { Text("退出登录") },
+            text = {
+                Text("将退出「${p.name}」的所有账号$count：插件里的登录态会一起清空，要重新登录才能再用。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    PluginAccounts.clear(context, p.id)
+                    logoutTarget = null
+                    expandedId = null
+                    accountTick++
+                    onToast("已退出「${p.name}」的全部账号")
+                }) { Text("退出所有账号") }
+            },
+            dismissButton = { TextButton(onClick = { logoutTarget = null }) { Text("取消") } }
+        )
     }
+}
 
 /**
  * 打开插件登录页（新登录 = 新增一个账号）。
@@ -838,6 +1022,37 @@ private fun SourceDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
+}
+
+/**
+ * 插件卡片展开后的「操作行」：登录 / 添加账号、注销。
+ *
+ * 跟 [OperationRow] 的区别只在颜色：注销是破坏性动作，图标与文字都用 error 色，
+ * 且有账号时才出现（由调用方控制）。
+ */
+@Composable
+private fun AccountMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.size(12.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 @Composable
