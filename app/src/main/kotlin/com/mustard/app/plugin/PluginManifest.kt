@@ -16,7 +16,13 @@ import org.json.JSONObject
 data class PluginManifest(
     val id: String,
     val name: String,
-    val version: Int,
+    /**
+     * 插件版本：语义化 **`大.次.小`**（如 `1.11.0`），三段含义与「旧整数」兼容规则见 [PluginVersion]。
+     *
+     * 解析统一走 [PluginVersion.normalize]：老清单里的整数 `N` 读成 `1.N.0`，
+     * 已装旧版的设备因此与新索引落在同一坐标系，不会漏更新。
+     */
+    val version: String,
     val spec: String = "1.0",
     /**
      * 插件要求的最低宿主版本（`>=` 判定，见 [PluginHostContract.satisfies]）。
@@ -311,7 +317,7 @@ data class PluginManifest(
             return PluginManifest(
                 id = o.optString("id"),
                 name = o.optString("name", o.optString("id")),
-                version = o.optInt("version", 1),
+                version = PluginVersion.fromJson(o),
                 spec = o.optString("spec", "1.0"),
                 minApp = o.optString("minApp", "").trim(),
                 type = o.optString("type", TYPE_MEDIA),

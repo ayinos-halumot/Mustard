@@ -14,18 +14,22 @@ import java.security.MessageDigest
  * index.json 结构：
  * ```json
  * { "version": 1, "plugins": [
- *   { "id": "quark", "name": "夸克网盘", "version": 1, "type": "drive",
- *     "minApp": "2.0.0", "sha256": "…", "url": "…/quark-v1.mustard",
+ *   { "id": "quark", "name": "夸克网盘", "version": "1.3.0", "type": "drive",
+ *     "minApp": "2.0.0", "sha256": "…", "url": "…/quark-v1.3.0.mustard",
  *     "icon": "…/quark.png" }
  * ]}
  * ```
+ *
+ * `plugins[].version` 是语义化版本字符串（`大.次.小`）；旧的整数写法仍能读，会被归一成
+ * `1.N.0`（见 [PluginVersion]），所以老索引 / 老 `plugin.json` 不需要同时发版。
  */
 object PluginRepo {
 
     data class Entry(
         val id: String,
         val name: String,
-        val version: Int,
+        /** 语义化版本 `大.次.小`（已归一，见 [PluginVersion]） */
+        val version: String,
         val type: String,
         /** 索引里声明的最低宿主版本；**不填 = 不限制**（`>=` 判定见 [PluginHostContract.satisfies]） */
         val minApp: String = "",
@@ -99,7 +103,7 @@ object PluginRepo {
             Entry(
                 id = o.optString("id"),
                 name = o.optString("name", o.optString("id")),
-                version = o.optInt("version", 1),
+                version = PluginVersion.fromJson(o),
                 type = o.optString("type", PluginManifest.TYPE_MEDIA),
                 minApp = o.optString("minApp", "").trim(),
                 sha256 = o.optString("sha256"),
@@ -173,7 +177,7 @@ object PluginRepo {
      */
     data class UpdateCheck(
         val entry: Entry?,
-        val installedVersion: Int,
+        val installedVersion: String,
         val sourceUrl: String = ""
     )
 
@@ -197,7 +201,7 @@ object PluginRepo {
             fetchIndex(url).onSuccess { list ->
                 okCount++
                 val hit = list.firstOrNull { it.id == pluginId } ?: return@onSuccess
-                if (best == null || hit.version > best!!.version) {
+                if (best == null || PluginVersion.isNewer(hit.version, best!!.version)) {
                     best = hit
                     bestFrom = url
                 }
@@ -207,7 +211,7 @@ object PluginRepo {
         if (okCount == 0) error("来源库不可用（${lastError?.message ?: "网络错误"}）")
 
         val hit = best
-        if (hit == null || hit.version <= installed.version) {
+        if (hit == null || PluginVersion.compare(hit.version, installed.version) <= 0) {
             UpdateCheck(entry = null, installedVersion = installed.version)
         } else {
             UpdateCheck(entry = hit, installedVersion = installed.version, sourceUrl = bestFrom)
@@ -260,7 +264,7 @@ object PluginRepo {
                 okCount++
                 list.forEach { e ->
                     val cur = index[e.id]
-                    if (cur == null || e.version > cur.version) {
+                    if (cur == null || PluginVersion.isNewer(e.version, cur.version)) {
                         index[e.id] = e
                         from[e.id] = url
                     }
@@ -274,7 +278,7 @@ object PluginRepo {
         installed.forEach { p ->
             val hit = index[p.id] ?: return@forEach
             compared++
-            if (hit.version > p.version) {
+            if (PluginVersion.isNewer(hit.version, p.version)) {
                 updates[p.id] = UpdateCheck(entry = hit, installedVersion = p.version, sourceUrl = from[hit.id].orEmpty())
             }
         }

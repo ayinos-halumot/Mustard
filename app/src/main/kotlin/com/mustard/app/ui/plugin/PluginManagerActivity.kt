@@ -1,6 +1,7 @@
 package com.mustard.app.ui.plugin
 
 import com.mustard.app.plugin.PluginAccounts
+import com.mustard.app.plugin.PluginVersion
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExitToApp
@@ -167,7 +168,8 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     // 库内插件（进入某来源时加载）
     var entries by remember { mutableStateOf<List<PluginRepo.Entry>>(emptyList()) }
     var detailLoading by remember { mutableStateOf(false) }
-    var installedVersion by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    // 版本是语义化字符串（`1.11.0`）；比较统一走 PluginVersion.compare
+    var installedVersion by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     // 从登录页返回后要让账号列表重新读一次（否则登录成功但卡片还显示「登录」）
     var refreshKey by remember { mutableStateOf(0) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -806,7 +808,7 @@ private fun InstalledList(
                                 modifier = Modifier.padding(end = 2.dp).size(20.dp)
                             )
                             PluginIcon(p)
-                            // 名称与副标题都强制单行：副标题 `v6 · 解析` 折行会把整行顶高，也更容易挤掉名称
+                            // 名称与副标题都强制单行：副标题 `v1.6.0 · 解析` 折行会把整行顶高，也更容易挤掉名称
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
                                     p.name,
@@ -1239,7 +1241,7 @@ private fun SourceDetail(
     url: String,
     entries: List<PluginRepo.Entry>,
     loading: Boolean,
-    installedVersion: Map<String, Int>,
+    installedVersion: Map<String, String>,
     onInstall: (PluginRepo.Entry) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -1282,7 +1284,7 @@ private fun SourceDetail(
                         trailingContent = {
                             when {
                                 installed == null -> FilledTonalButton(onClick = { onInstall(e) }) { Text("添加") }
-                                installed >= e.version -> Icon(
+                                PluginVersion.compare(installed, e.version) >= 0 -> Icon(
                                     Icons.Filled.Check,
                                     contentDescription = "已安装",
                                     tint = MaterialTheme.colorScheme.primary

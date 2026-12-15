@@ -30,12 +30,17 @@ import java.util.concurrent.TimeUnit
  * 全局 HTTP 客户端管理：
  * - [apiClient]：平台 API（登录/解析/直链）、HLS 下载、更新检查共用，超时宽松；
  * - [downloadClient]：分片下载专用，大 Dispatcher 保障分片并发（默认实例 maxRequestsPerHost=5 会锁死并发）。
+ * - [pluginClient]：插件桥（`window.mustard.request` / `batch`）专用，连接池与上面两个分开，
+ *   超时由调用方按每次请求克隆覆盖（见 buildPlugin 注释）。
  * 所有构建都使用系统证书链和 OkHttp 主机名校验，不提供进程内绕过开关。
  */
 object HttpClients {
 
     /** 下载客户端排队 Call 上限：真实并发受 DownloadManager 的在飞上限约束，见 buildDownload 注释 */
     private const val MAX_QUEUED_CALLS = 64
+
+    /** 插件桥客户端的排队 Call 上限（插件请求都是同步 call，不进队列；这里只为不踩默认的 5 条/主机） */
+    private const val PLUGIN_MAX_QUEUED_CALLS = 16
 
     private val lock = Any()
 
@@ -44,6 +49,9 @@ object HttpClients {
 
     @Volatile
     private var downloadCache: OkHttpClient? = null
+
+    @Volatile
+    private var pluginCache: OkHttpClient? = null
 
     /** 当前生效的 HTTP 代理主机；null 表示直连 */
     @Volatile
@@ -62,9 +70,10 @@ object HttpClients {
         synchronized(lock) {
             proxyHost = host
             proxyPort = port
-            // 使既有客户端失效：下次 apiClient()/downloadClient() 时重建，代理立即生效
+            // 使既有客户端失效：下次 apiClient()/downloadClient()/pluginClient() 时重建，代理立即生效
             apiCache = null
             downloadCache = null
+            pluginCache = null
         }
     }
 
@@ -94,12 +103,30 @@ object HttpClients {
     }
 
     /**
-     * 释放两个客户端的空闲连接（socket + Conscrypt/HTTP2 缓冲），由 Application.onTrimMemory
+     * 插件桥专用客户端（`window.mustard.request` / `batch`）。
+     *
+     * 独立连接池 + 独立 Dispatcher，不与 [apiClient]（平台 API/解析）和 [downloadClient]（分片下载）
+     * 抢连接与队列：插件是第三方代码，跑飞了不该拖慢首页解析和下载。
+     *
+     * ★ 超时口径：这里只定死 `connectTimeout`（15s）；读/写/整次调用的上限由 PluginRuntime 按插件
+     *   传的 `timeoutSec` **每次请求**用 `pluginClient().newBuilder()` 覆盖，不在这个共享实例上定。
+     */
+    fun pluginClient(): OkHttpClient {
+        pluginCache?.let { return it }
+        synchronized(lock) {
+            pluginCache?.let { return it }
+            return buildPlugin().also { pluginCache = it }
+        }
+    }
+
+    /**
+     * 释放三个客户端的空闲连接（socket + Conscrypt/HTTP2 缓冲），由 Application.onTrimMemory
      * 在系统内存压力下调用。只影响空闲连接，进行中的请求不受影响；任何异常都不得抛给调用方。
      */
     fun evictIdleConnections() {
         runCatching { apiCache?.connectionPool?.evictAll() }
         runCatching { downloadCache?.connectionPool?.evictAll() }
+        runCatching { pluginCache?.connectionPool?.evictAll() }
     }
 
     private fun buildApi(): OkHttpClient {
@@ -148,6 +175,48 @@ object HttpClients {
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             // 诊断模式：分片请求也记一行（高频，靠 DiagnosticLog 的每秒行数闸门限流）
+            .addInterceptor(DiagnosticNetworkInterceptor())
+            .apply {
+                // 配置了有效代理时注入；否则保持默认直连，行为与改动前完全一致
+                currentProxy()?.let { proxy -> proxy(proxy) }
+            }
+            .build()
+    }
+
+    /**
+     * 插件桥客户端。
+     *
+     * ★ 独立连接池 + 独立 Dispatcher：见 [pluginClient] 的注释。空闲连接收紧到 8 条 / 1 分钟
+     *   ——插件请求是「一小串、低频、目标域名杂」的形态，跟下载一样是突发式，1 分钟足够复用。
+     * ★ 协议先只开 HTTP/1.1，理由与 [buildDownload] 完全相同（OkHttp 的 HTTP/2 客户端对外声明
+     *   「每流 16MB 接收窗口」，消费端一慢就把数据堆进该流的 readBuffer）。插件桥一次最多 batch 20 条、
+     *   并发 4，响应体通常是小 JSON，但 `as:'base64'` 也能拉验证码图/二进制 blob，统一走 HTTP/1.1，
+     *   用 TCP 背压代替应用层流窗口，堆占用只剩每路 64KB 读缓冲。
+     *   要放开多路复用就把 protocols 改回 listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)。
+     * ★ 超时：只定 connectTimeout，其余由调用方每次请求覆盖（见 [pluginClient] 注释）。
+     */
+    private fun buildPlugin(): OkHttpClient {
+        val dispatcher = Dispatcher().apply {
+            // 插件桥的 call 全是同步 execute()，本来就不进这个队列；抬开上限只是别让默认的
+            // maxRequestsPerHost=5 在「以后改成 enqueue()」时卡住 batch（并发 4）+ 多插件并存
+            maxRequests = PLUGIN_MAX_QUEUED_CALLS
+            maxRequestsPerHost = PLUGIN_MAX_QUEUED_CALLS
+        }
+        return OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(
+                ConnectionPool(
+                    maxIdleConnections = 8,
+                    keepAliveDuration = 1,
+                    timeUnit = TimeUnit.MINUTES
+                )
+            )
+            // ★ 只开 HTTP/1.1，理由同 buildDownload 的注释（HTTP/2 每流 16MB 接收窗口的堆风险）
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            // 连接层失败自动重试（与 apiClient/downloadClient 同口径）；业务级重试在 PluginRuntime
+            .retryOnConnectionFailure(true)
+            // 诊断模式：插件请求也记一行（插件排障基本靠它，见 DiagnosticNetworkInterceptor 的收窄条件）
             .addInterceptor(DiagnosticNetworkInterceptor())
             .apply {
                 // 配置了有效代理时注入；否则保持默认直连，行为与改动前完全一致

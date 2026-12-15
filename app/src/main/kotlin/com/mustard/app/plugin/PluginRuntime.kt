@@ -10,11 +10,14 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.mustard.app.data.network.HttpClients
 import kotlinx.coroutines.runBlocking
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -1091,7 +1094,18 @@ object PluginRuntime {
             }
         }
 
-        /** 发一次请求（内部自己跟 3xx）；5xx 抛 [HttpServerError] 让上层决定要不要重试 */
+        /**
+         * 发一次请求（内部自己跟 3xx）；5xx 抛 [HttpServerError] 让上层决定要不要重试。
+         *
+         * ★ 走 [HttpClients.pluginClient]（插件桥专用实例：独立连接池，不与 apiClient / downloadClient 抢）。
+         * ★ **不自动跟随重定向**：`followRedirects(false)` + `followSslRedirects(false)`，3xx 全部由下面的
+         *   循环手动逐跳，**每一跳都重新过 [guardPrivateHost]**。自动跟随会跳过每一跳的校验，公开站点
+         *   一个 302 就能把宿主引到 127.0.0.1 —— 那是最典型的绕法。
+         * ★ **每请求独立超时**用 `pluginClient().newBuilder()` 克隆，而不是每次 `OkHttpClient.Builder()
+         *   .build()`：newBuilder 复制的是**同一个** ConnectionPool / Dispatcher / 拦截器链，只覆盖超时与
+         *   重定向开关。每次新建客户端等于每次新开一套连接池 —— 每个请求都要重新握手、keep-alive 全废，
+         *   并发一高连接数直接顶上去，插件桥的「共享连接池」就白做了。
+         */
         private fun executeOnce(
             url: String,
             method: String,
@@ -1109,39 +1123,52 @@ object PluginRuntime {
             var hops = 0
             while (true) {
                 guardPrivateHost(currentUrl, allowPrivate)
-                val c = URL(currentUrl).openConnection() as HttpURLConnection
-                try {
-                    c.connectTimeout = timeout
-                    c.readTimeout = timeout
-                    c.instanceFollowRedirects = false
-                    c.requestMethod = currentMethod
-                    c.setRequestProperty(
-                        "User-Agent",
-                        plugin.ua.ifBlank { "Mozilla/5.0 (Linux; Android 14) Mustard/2.0" }
-                    )
-                    headers?.keys()?.forEach { k -> c.setRequestProperty(k, headers.optString(k)) }
-                    // ★ 分段/流式：`range: "bytes=0-1023"` 透传成 Range 头（206 + content-range 由下面回传）。
-                    //   插件自己在 headers 里写了 Range 就以它为准 —— 同一个头设两次，后设的会盖掉前一个。
-                    if (range.isNotBlank() && !hasHeader(headers, "Range")) {
-                        c.setRequestProperty("Range", range)
-                    }
-                    // 带上插件登录态（session 权限）
-                    // ★ 插件自己给了 Cookie 头就不再覆盖：插件最清楚自己要哪几个字段（小红书插件就会把
-                    //   session().cookie 显式写进请求头）。以前是无条件覆盖，插件写的 Cookie 会被宿主
-                    //   静默替换成账号表里那份，排障时从请求上看不出差别，等于白写。
-                    if (plugin.has("session") && !hasHeader(headers, "Cookie")) {
-                        val cookie = PluginAccounts.cookieForActive(context, plugin.id)
-                        if (cookie.isNotBlank()) c.setRequestProperty("Cookie", cookie)
-                    }
-                    if (currentMethod != "GET" && currentMethod != "HEAD" && currentBody.isNotBlank()) {
-                        c.doOutput = true
-                        c.outputStream.use { it.write(currentBody.toByteArray()) }
-                    }
+                // 每一跳克隆一份：只改超时与重定向开关，连接池 / Dispatcher / 拦截器还是共享的那一套
+                val client = HttpClients.pluginClient().newBuilder()
+                    // 3xx 一律不跟：下面手动逐跳，每跳都过私网校验
+                    .followRedirects(false)
+                    // 跨协议重定向（http↔https）也一起关掉：否则这一跳会在客户端内部被跟掉、绕过校验
+                    .followSslRedirects(false)
+                    // 整次调用的硬上限：老实现只有 connect/read 两个超时，服务端「慢速滴水」能把一次请求拖很久
+                    .callTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
+                    .writeTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
+                    .build()
 
-                    val code = c.responseCode
+                val builder = Request.Builder().url(currentUrl)
+                builder.method(currentMethod, okhttpRequestBody(currentMethod, currentBody))
+                builder.header(
+                    "User-Agent",
+                    plugin.ua.ifBlank { "Mozilla/5.0 (Linux; Android 14) Mustard/2.0" }
+                )
+                // 插件自定义头原样透传（Cookie / Range / Referer 都在这里）；同名后设覆盖先设，
+                // 与老实现 setRequestProperty 的语义一致
+                headers?.keys()?.forEach { k -> builder.header(k, headers.optString(k)) }
+                // ★ 分段/流式：`range: "bytes=0-1023"` 透传成 Range 头（206 + content-range 由下面回传）。
+                //   插件自己在 headers 里写了 Range 就以它为准 —— 同一个头设两次，后设的会盖掉前一个。
+                if (range.isNotBlank() && !hasHeader(headers, "Range")) {
+                    builder.header("Range", range)
+                }
+                // 带上插件登录态（session 权限）
+                // ★ 插件自己给了 Cookie 头就不再覆盖：插件最清楚自己要哪几个字段（小红书插件就会把
+                //   session().cookie 显式写进请求头）。以前是无条件覆盖，插件写的 Cookie 会被宿主
+                //   静默替换成账号表里那份，排障时从请求上看不出差别，等于白写。
+                if (plugin.has("session") && !hasHeader(headers, "Cookie")) {
+                    val cookie = PluginAccounts.cookieForActive(context, plugin.id)
+                    if (cookie.isNotBlank()) builder.header("Cookie", cookie)
+                }
+
+                // ★ 响应体只取**原始字节**：`as:'base64'` 要的就是原始字节，文本/JSON 交给下面 decodeBody
+                //   自己的 charset 逻辑（显式 charset > Content-Type 的 charset > UTF-8）。
+                //   **不用 body.string()** —— 那个会先按 OkHttp 的 charset 规则解一次，和现有口径对不上
+                //   （GBK 站点必乱码），也会把 base64 分支污染成文本。
+                val response = client.newCall(builder.build()).execute()
+                var nextUrl: String? = null
+                response.use { resp ->
+                    val code = resp.code
                     // 3xx 自己跟（304 没有 Location 语义，不进这个分支）
                     if (code in 300..399 && code != 304) {
-                        val location = c.getHeaderField("Location")
+                        val location = resp.header("Location")
                         if (!location.isNullOrBlank() && hops < MAX_REDIRECTS) {
                             val next = runCatching { URL(URL(currentUrl), location).toString() }.getOrNull()
                             if (next != null) {
@@ -1152,56 +1179,74 @@ object PluginRuntime {
                                     currentMethod = "GET"
                                     currentBody = ""
                                 }
-                                currentUrl = next
-                                hops++
-                                continue
+                                nextUrl = next
                             }
                         }
                     }
-
-                    // 响应头（插件要拿 Set-Cookie / x-captcha-token 这类东西）
-                    val respHeaders = JSONObject()
-                    val fields = c.headerFields
-                    for ((k, v) in fields) {
-                        if (k == null || v == null || v.isEmpty()) continue
-                        respHeaders.put(k, v.joinToString("\n"))
-                        if (k.equals("Set-Cookie", ignoreCase = true)) {
-                            val cookies = v.mapNotNull { one -> one.substringBefore(';').takeIf { it.contains('=') } }
-                            if (cookies.isNotEmpty()) respHeaders.put("set-cookie", cookies.joinToString("; "))
+                    // 有下一跳：不读响应体，直接交给 use 关掉连接，回到循环开头重新校验 + 重新计时
+                    if (nextUrl == null) {
+                        // 响应头（插件要拿 Set-Cookie / x-captcha-token 这类东西）
+                        val respHeaders = JSONObject()
+                        for (name in resp.headers.names()) {
+                            val values = resp.headers.values(name)
+                            if (values.isEmpty()) continue
+                            respHeaders.put(name, values.joinToString("\n"))
+                            if (name.equals("Set-Cookie", ignoreCase = true)) {
+                                val cookies = values.mapNotNull { one ->
+                                    one.substringBefore(';').takeIf { it.contains('=') }
+                                }
+                                if (cookies.isNotEmpty()) respHeaders.put("set-cookie", cookies.joinToString("; "))
+                            }
                         }
-                    }
-                    // ★ 206 分段请求要把 content-range 原样交回插件：`headerFields` 的键在
-                    //   HttpURLConnection 各实现里大小写不统一（"Content-Range" / "content-range" 都出现过），
-                    //   这里额外压一个小写别名，插件读 `r.headers['content-range']` 一定拿得到。
-                    runCatching {
-                        val contentRange = c.getHeaderField("content-range")
-                            ?: c.getHeaderField("Content-Range")
-                        if (!contentRange.isNullOrBlank()) respHeaders.put("content-range", contentRange)
-                    }
-
-                    val stream = if (code in 200..299) c.inputStream else c.errorStream
-                    val bytes = runCatching { stream?.use { it.readBytes() } }.getOrNull() ?: ByteArray(0)
-                    val contentType = runCatching { c.contentType }.getOrNull()
-
-                    val out = JSONObject().put("status", code).put("headers", respHeaders)
-                    when (asMode) {
-                        "base64" -> {
-                            out.put("body", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
-                            out.put("size", bytes.size)
-                            out.put("encoding", "base64")
+                        // ★ 206 分段请求要把 content-range 原样交回插件：这个头的键在各实现里大小写不统一
+                        //   （"Content-Range" / "content-range" 都出现过），这里额外压一个小写别名，
+                        //   插件读 `r.headers['content-range']` 一定拿得到。
+                        runCatching {
+                            val contentRange = resp.header("content-range")
+                                ?: resp.header("Content-Range")
+                            if (!contentRange.isNullOrBlank()) respHeaders.put("content-range", contentRange)
                         }
-                        "json" -> {
-                            val text = decodeBody(bytes, charsetArg, contentType)
-                            out.put("body", runCatching { JSONObject(text) }.getOrNull() ?: JSONArray())
+
+                        val bytes = runCatching { resp.body?.bytes() }.getOrNull() ?: ByteArray(0)
+                        val contentType = resp.header("Content-Type")
+
+                        val out = JSONObject().put("status", code).put("headers", respHeaders)
+                        when (asMode) {
+                            "base64" -> {
+                                out.put("body", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                                out.put("size", bytes.size)
+                                out.put("encoding", "base64")
+                            }
+                            "json" -> {
+                                val text = decodeBody(bytes, charsetArg, contentType)
+                                out.put("body", runCatching { JSONObject(text) }.getOrNull() ?: JSONArray())
+                            }
+                            else -> out.put("body", decodeBody(bytes, charsetArg, contentType))
                         }
-                        else -> out.put("body", decodeBody(bytes, charsetArg, contentType))
+                        if (code >= 500) throw HttpServerError(out)
+                        // 非局部返回：use 会关掉响应（连接回池），不是泄漏
+                        return out
                     }
-                    if (code >= 500) throw HttpServerError(out)
-                    return out
-                } finally {
-                    runCatching { c.disconnect() }
                 }
+                currentUrl = nextUrl!!
+                hops++
             }
+        }
+
+        /**
+         * 请求体：按 OkHttp 4 的规则换算，口径与老实现（非 GET/HEAD 且有内容才写体）保持一致。
+         *
+         * - GET / HEAD → 无体（老实现也不写体）；
+         * - 有内容 → 原样字节。contentType 传 null：老实现用 HttpURLConnection 时也没自动加 Content-Type，
+         *   插件在 headers 里写了什么就发什么（OkHttp 只在 body 自带 contentType 时才覆盖该头）；
+         * - POST/PUT/PATCH/PROPPATCH/REPORT 但内容为空 → 空体。这几种方法 OkHttp 强制要有体，传 null
+         *   会直接抛 IllegalArgumentException（老实现是发一个没有体的 POST）。
+         */
+        private fun okhttpRequestBody(method: String, body: String): RequestBody? = when {
+            method == "GET" || method == "HEAD" -> null
+            body.isNotBlank() -> body.toRequestBody(null)
+            method in REQUIRES_BODY_METHODS -> ByteArray(0).toRequestBody(null)
+            else -> null
         }
 
         /** 私网/本机地址拦截（`allowPrivate` 为 true 时整段跳过） */
@@ -1239,6 +1284,9 @@ private class HttpServerError(val payload: JSONObject) : Exception("HTTP 5xx")
 
 /** 手动跟随重定向的上限 */
 private const val MAX_REDIRECTS = 5
+
+/** OkHttp 4：这些方法必须带请求体（哪怕 0 字节），否则 `Request.Builder.method()` 直接抛 */
+private val REQUIRES_BODY_METHODS = setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")
 
 /** 从 `Content-Type` 里抠 charset（`text/html; charset=GBK` → `GBK`） */
 private fun charsetOfContentType(contentType: String?): String {
