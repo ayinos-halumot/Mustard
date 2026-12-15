@@ -273,6 +273,8 @@ class GuangYaCloudViewModel(
         val folder = actionFile ?: return
         if (!folder.isdir) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = folder.fname
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -309,7 +311,9 @@ class GuangYaCloudViewModel(
                             fileName = relPath,
                             size = link.size,
                             platform = DownloadPlatform.GUANGYA,
-                            headers = downloadHeaders()
+                            headers = downloadHeaders(),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -324,6 +328,7 @@ class GuangYaCloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_download_folder_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false
@@ -505,6 +510,8 @@ class GuangYaCloudViewModel(
         val files = _selected.toList()
         if (files.isEmpty()) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = ""
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -534,7 +541,9 @@ class GuangYaCloudViewModel(
                             fileName = if (relPath.contains('/')) relPath else file.fname.ifBlank { link.filename },
                             size = link.size,
                             platform = DownloadPlatform.GUANGYA,
-                            headers = downloadHeaders()
+                            headers = downloadHeaders(),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -549,6 +558,7 @@ class GuangYaCloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_batch_download_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false

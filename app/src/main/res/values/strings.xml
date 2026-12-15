@@ -159,6 +159,10 @@
     <string name="settings_thumbnails_desc_off">已关闭，列表只显示文件图标（不发取图请求）</string>
     <string name="settings_clipboard_detect_desc_on">复制分享链接后自动提示解析</string>
     <string name="settings_clipboard_detect_desc_off">已关闭，应用不再读取剪贴板</string>
+    <string name="settings_clipboard_watch">后台监听剪贴板</string>
+    <string name="settings_clipboard_watch_desc_on">常驻监听剪贴板，发现分享链接时提醒，点击直接解析</string>
+    <string name="settings_clipboard_watch_desc_off">已关闭，不会在后台读取剪贴板</string>
+    <string name="settings_clipboard_watch_need_perm">需要通知权限才能常驻监听，请在系统设置中允许通知</string>
     <string name="settings_check_update_desc">检查 GitHub 是否有新版本可用</string>
     <string name="settings_export_log_desc">查看应用日志，支持搜索、筛选与导出诊断信息</string>
     <string name="settings_export_auth_desc">使用至少 8 位口令加密网盘与视频平台的 Cookie/JWT 后导出</string>
@@ -175,6 +179,15 @@
     <string name="settings_speed_limit_desc">限制为 %1$s</string>
     <string name="settings_auto_retry_desc_never">失败后不自动重试</string>
     <string name="settings_auto_retry_desc">失败后自动重试 %1$d 次（断点续传）</string>
+    <!-- ================= 后台监听剪贴板 ================= -->
+    <string name="clipboard_watch_channel_name">剪贴板监听</string>
+    <string name="clipboard_watch_links_channel_name">发现分享链接</string>
+    <string name="clipboard_watch_notif_title">剪贴板监听中</string>
+    <string name="clipboard_watch_notif_text">复制分享链接后会在这里提醒</string>
+    <string name="clipboard_watch_notif_text_restricted">系统限制后台读取剪贴板，可能收不到提醒</string>
+    <string name="clipboard_watch_found_title">发现分享链接</string>
+    <string name="clipboard_watch_found_short">分享链接</string>
+    <string name="clipboard_watch_found_line">%1$s · %2$s</string>
     <string name="settings_no_transfer_desc_on">夸克：解析出直链后直接下载，不把文件转存到自己的网盘</string>
     <string name="settings_no_transfer_desc_off">夸克：先转存到临时目录再取链（下载完成后自动清理）</string>
     <string name="settings_keep_downloading_desc">开启后下载时获取 WakeLock 维持网络，并可加入「忽略电池优化」白名单</string>

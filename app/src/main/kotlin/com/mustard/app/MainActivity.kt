@@ -26,6 +26,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import com.mustard.app.crash.CrashHandler
+import com.mustard.app.data.clipboard.ClipboardWatchNotifier
+import com.mustard.app.data.clipboard.ClipboardWatchService
 import com.mustard.app.data.download.MagnetLink
 import com.mustard.app.ui.MainScreen
 import com.mustard.app.ui.navigation.MainTab
@@ -82,11 +84,15 @@ class MainActivity : ComponentActivity() {
                 CrashHandler.terminate(hits.joinToString(","))
             }
         }
-        // 实况通知点击进来：直接把初始 Tab 落成「下载」页；深链接 / 分享则把文本交给解析页。
+        // 后台监听剪贴板：设置里开着就确保前台服务在跑（这里 App 在前台，满足 Android 12+ 启动 FGS 的限制）。
+        // 服务自己会复核开关、用 START_STICKY 让系统重建，失败只记日志不影响界面。
+        runCatching { ClipboardWatchService.ensureRunning(this) }
+        // 实况通知点击进来：直接把初始 Tab 落成「下载」页；深链接 / 分享 / 剪贴板监听通知则把文本交给解析页。
         // ★ 只在首次创建时处理：旋转/进程重建会带着同一个 intent 再走一次 onCreate，重复消费会重复解析。
         if (savedInstanceState == null) {
             pendingTab.value = tabFromIntent(intent)
             handleDeepLink(intent)
+            handleDirectLink(intent)
         }
         setContent {
             ComposeEmptyActivityTheme {
@@ -111,6 +117,24 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         tabFromIntent(intent)?.let { pendingTab.value = it }
         handleDeepLink(intent)
+        handleDirectLink(intent)
+    }
+
+    /**
+     * 剪贴板监听通知点进来（[EXTRA_DIRECT_LINK] = 待解析原文）：落到解析 Tab 并交给
+     * `pendingLink` → MainScreen 的 `incomingLink` → ResolveScreen 的 `LaunchedEffect(incomingLink)`
+     * → `viewModel.startVideoResolve(text, parsedPwd)` 立刻自动解析。
+     *
+     * ★ extra 读完即移除，避免 Activity 重建 / intent 复用时重复解析；
+     *   同时撤掉那条「发现分享链接」通知（实时活动胶囊是 ongoing，不会自己消失）。
+     */
+    private fun handleDirectLink(intent: Intent?) {
+        val link = intent?.getStringExtra(EXTRA_DIRECT_LINK)?.trim().orEmpty()
+        if (link.isEmpty()) return
+        intent?.removeExtra(EXTRA_DIRECT_LINK)
+        pendingLink.value = link
+        pendingTab.value = MainTab.Resolve
+        ClipboardWatchNotifier.cancelDiscovery(this)
     }
 
     /**
@@ -159,5 +183,8 @@ class MainActivity : ComponentActivity() {
 
         /** [EXTRA_OPEN_TAB] 的取值：打开「解析」Tab */
         const val TAB_RESOLVE = "resolve"
+
+        /** 剪贴板监听「发现分享链接」通知携带的待解析原文（由 ClipboardWatchNotifier.discoveryIntent 写入） */
+        const val EXTRA_DIRECT_LINK = "com.mustard.app.extra.DIRECT_LINK"
     }
 }

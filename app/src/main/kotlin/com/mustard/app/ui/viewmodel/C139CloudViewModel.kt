@@ -280,6 +280,8 @@ class C139CloudViewModel(
         val folder = actionFile ?: return
         if (!folder.isdir) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = folder.fname
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -317,7 +319,9 @@ class C139CloudViewModel(
                             fileName = relPath, // 相对路径：Download/文件夹A/子目录/文件.mp4
                             size = link.size,
                             platform = DownloadPlatform.C139,
-                            headers = downloadHeaders()
+                            headers = downloadHeaders(),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -332,6 +336,7 @@ class C139CloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_download_folder_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false
@@ -540,6 +545,8 @@ class C139CloudViewModel(
         val files = _selected.toList()
         if (files.isEmpty()) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = ""
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -573,7 +580,9 @@ class C139CloudViewModel(
                             fileName = if (relPath.contains('/')) relPath else file.fname.ifBlank { link.filename },
                             size = link.size,
                             platform = DownloadPlatform.C139,
-                            headers = downloadHeaders()
+                            headers = downloadHeaders(),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -592,6 +601,7 @@ class C139CloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_batch_download_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false

@@ -1021,6 +1021,7 @@ internal fun ShareResultDialog(
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("share_text", shareText))
+                    com.mustard.app.data.clipboard.ClipboardWatchService.markSelfCopy(shareText)
                     SnackbarController.show(shareTextCopiedMessage)
                 }
             ) {

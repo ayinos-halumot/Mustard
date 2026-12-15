@@ -35,6 +35,10 @@ interface DownloadTaskDao {
     @Query("SELECT * FROM download_task WHERE id = :id")
     suspend fun get(id: Long): DownloadTaskEntity?
 
+    /** 同一批次的全部任务：进程重启后按 batchId 从库里恢复批次进度/终态聚合 */
+    @Query("SELECT * FROM download_task WHERE batchId = :batchId")
+    suspend fun listByBatch(batchId: String): List<DownloadTaskEntity>
+
     @Query("UPDATE download_task SET status = :status, downloadedSize = :downloadedSize, totalSize = :totalSize WHERE id = :id")
     suspend fun updateProgress(id: Long, status: Int, downloadedSize: Long, totalSize: Long)
 

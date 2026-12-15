@@ -282,6 +282,8 @@ class BaiduCloudViewModel(
         val folder = actionFile ?: return
         if (!folder.isdir) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = folder.fname
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -319,7 +321,9 @@ class BaiduCloudViewModel(
                             fileName = relPath, // 相对路径：Download/文件夹A/子目录/文件.mp4
                             size = file.fsize,
                             platform = DownloadPlatform.BAIDU,
-                            headers = downloadHeaders(cookie)
+                            headers = downloadHeaders(cookie),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -334,6 +338,7 @@ class BaiduCloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_download_folder_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false
@@ -555,6 +560,8 @@ class BaiduCloudViewModel(
         val files = _selected.toList()
         if (files.isEmpty()) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = ""
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -587,7 +594,9 @@ class BaiduCloudViewModel(
                             fileName = if (relPath.contains('/')) relPath else file.fname,
                             size = file.fsize,
                             platform = DownloadPlatform.BAIDU,
-                            headers = downloadHeaders(cookie)
+                            headers = downloadHeaders(cookie),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -606,6 +615,7 @@ class BaiduCloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_batch_download_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false

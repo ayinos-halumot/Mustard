@@ -126,6 +126,10 @@
     <string name="settings_thumbnails_desc_off">Off — lists show file icons only (no image requests)</string>
     <string name="settings_clipboard_detect_desc_on">Prompt to parse after copying a share link</string>
     <string name="settings_clipboard_detect_desc_off">Off — the app no longer reads the clipboard</string>
+    <string name="settings_clipboard_watch">Watch clipboard in background</string>
+    <string name="settings_clipboard_watch_desc_on">Watches the clipboard and notifies you of share links; tap to parse</string>
+    <string name="settings_clipboard_watch_desc_off">Off — the clipboard is not read in the background</string>
+    <string name="settings_clipboard_watch_need_perm">Notification permission is required to keep watching; allow notifications in system settings</string>
     <string name="settings_check_update_desc">Check GitHub for a new version</string>
     <string name="settings_export_log_desc">Browse app logs, search, filter and export diagnostic info</string>
     <string name="settings_export_auth_desc">Encrypt drive and video-platform cookies/JWT with a password of at least 8 characters, then export</string>
@@ -141,6 +145,15 @@
     <string name="settings_speed_limit_desc">Limited to %1$s</string>
     <string name="settings_auto_retry_desc_never">Do not retry after failure</string>
     <string name="settings_auto_retry_desc">Retry up to %1$d times after failure (resumable)</string>
+    <!-- ================= Background clipboard watch ================= -->
+    <string name="clipboard_watch_channel_name">Clipboard watch</string>
+    <string name="clipboard_watch_links_channel_name">Share link found</string>
+    <string name="clipboard_watch_notif_title">Watching clipboard</string>
+    <string name="clipboard_watch_notif_text">Share links you copy will be reported here</string>
+    <string name="clipboard_watch_notif_text_restricted">System blocks background clipboard reads; alerts may not arrive</string>
+    <string name="clipboard_watch_found_title">Share link found</string>
+    <string name="clipboard_watch_found_short">Share link</string>
+    <string name="clipboard_watch_found_line">%1$s · %2$s</string>
     <string name="settings_no_transfer_desc_on">Quark: download directly from the parsed link without saving the file to your drive</string>
     <string name="settings_no_transfer_desc_off">Quark: save to a temp folder first, then fetch links (auto-cleaned after download)</string>
     <string name="settings_keep_downloading_desc">Hold a WakeLock while downloading and allow adding the app to the battery-optimization allowlist</string>

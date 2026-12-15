@@ -627,6 +627,8 @@ class ResolveViewModel(
         }
         val s = session ?: return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = s.title
             isBatchWorking = true
             batchProgress = AppStrings.get(R.string.rs_collecting_files)
             batchCancelRequested = false
@@ -710,7 +712,10 @@ class ResolveViewModel(
                         val link = linkResult.getOrNull()
                             ?: throw IllegalStateException(linkResult.exceptionOrNull()?.message ?: AppStrings.get(R.string.rs_no_direct_link))
                         // 文件夹内文件用相对路径（保持目录结构）；根目录文件用取链返回的文件名
-                        enqueueDownload(link, quarkCred, if (relPath.isBlank()) link.filename else relPath)
+                        enqueueDownload(
+                            link, quarkCred, if (relPath.isBlank()) link.filename else relPath,
+                            batchId = batchId, batchTitle = batchTitle
+                        )
                         okCount++
                     }.onFailure { e ->
                         // 协程取消不是「失败」：原样抛出去，否则会被记成一条假的失败原因
@@ -735,6 +740,7 @@ class ResolveViewModel(
                 }
                 exitMultiSelect()
             } finally {
+                downloadManager.sealBatch(batchId)
                 isBatchWorking = false
                 batchProgress = null
                 batchCancelRequested = false
@@ -772,6 +778,8 @@ class ResolveViewModel(
      */
     private fun batchGitHubDownload(files: List<ShareFile>) {
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = session?.title.orEmpty()
             isBatchWorking = true
             batchProgress = AppStrings.get(R.string.rs_collecting_files)
             batchCancelRequested = false
@@ -823,7 +831,9 @@ class ResolveViewModel(
                             size = t.third,
                             platform = DownloadPlatform.GITHUB,
                             // 镜像挂掉时回退原始直连（t.first 为未镜像的 GitHub 直链）
-                            fallbackUrl = t.first
+                            fallbackUrl = t.first,
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -834,6 +844,7 @@ class ResolveViewModel(
                 }
                 exitMultiSelect()
             } finally {
+                downloadManager.sealBatch(batchId)
                 isBatchWorking = false
                 batchProgress = null
                 batchCancelRequested = false
@@ -1436,6 +1447,8 @@ class ResolveViewModel(
                 medias.mapIndexed { i, media -> DownloadCandidate(media.url, names[i], media.size) }
             )
             if (dupPlan.choice == DuplicateBatchChoice.CANCEL) return@launch
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = result.title
             var okCount = 0
             var skippedCount = 0
             var failReason: String? = null
@@ -1457,7 +1470,9 @@ class ResolveViewModel(
                         mergeAudioUrl = media.audioUrl,
                         mergeAudioHeaders = media.audioHeaders,
                         // 动图同理：不带动图资源就会下成一张不会动的静图
-                        motionUrl = media.motionUrl
+                        motionUrl = media.motionUrl,
+                        batchId = batchId,
+                        batchTitle = batchTitle
                     )
                     okCount++
                 }
@@ -1465,6 +1480,8 @@ class ResolveViewModel(
                 throw e
             } catch (e: Exception) {
                 failReason = e.message
+            } finally {
+                downloadManager.sealBatch(batchId)
             }
             if (okCount > 0) {
                 downloadError = AppStrings.get(R.string.rs_added_downloads, okCount)
@@ -2710,7 +2727,9 @@ class ResolveViewModel(
          * 单文件多源分片（实验性 C2）的备选直链（其他账号的直链 + 该账号凭证）；空 = 单源。
          * 由 [fetchAltLinks] 预取，来自取链弹窗那一次交互，见 [pendingAltLinks]。
          */
-        altLinks: List<Pair<DownloadLink, String>> = emptyList()
+        altLinks: List<Pair<DownloadLink, String>> = emptyList(),
+        batchId: String = "",
+        batchTitle: String = ""
     ) {
         val isUC = currentPlatform == SharePlatform.UC
         val isXunlei = currentPlatform == SharePlatform.XUNLEI
@@ -2777,7 +2796,9 @@ class ResolveViewModel(
             headers = headers,
             size = link.size,
             platform = platform,
-            altSources = altSources
+            altSources = altSources,
+            batchId = batchId,
+            batchTitle = batchTitle
         ) {
             // 下载完成（master 版通过 onComplete 回调）：清理网盘临时转存目录；失败/取消不触发
             val dirFid = link.cleanupDirFid

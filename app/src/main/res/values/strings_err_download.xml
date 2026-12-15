@@ -69,4 +69,10 @@
     <string name="ed_hls_total_too_large">HLS 总下载量超过限制</string>
     <string name="ed_hls_too_many_segments">HLS 分片数量超过限制</string>
     <string name="ed_path_out_of_bounds">下载目录越界</string>
+    <string name="ed_notif_batch_downloading_title">正在下载 %1$d 个文件</string>
+    <string name="ed_notif_batch_progress">已完成 %1$d / %2$d 个 · %3$d%% · %4$s / %5$s</string>
+    <string name="ed_notif_batch_progress_unknown">已完成 %1$d / %2$d 个 · 已下载 %3$s</string>
+    <string name="ed_notif_batch_completed">下载完成 · 共 %1$d 个文件</string>
+    <string name="ed_notif_batch_partial">%1$d 成功 · %2$d 失败</string>
+    <string name="ed_notif_batch_result_text">共 %1$d 个文件</string>
 </resources>

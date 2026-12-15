@@ -583,6 +583,8 @@ private fun copyVideoCaption(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     runCatching {
         clipboard.setPrimaryClip(ClipData.newPlainText("yunx_video_caption", text))
+        // 文案里可能带作品链接：告知后台剪贴板监听这是 App 自己写的，不自己提醒自己
+        com.mustard.app.data.clipboard.ClipboardWatchService.markSelfCopy(text)
     }.onSuccess {
         SnackbarController.show(AppStrings.get(R.string.sh_caption_copied))
     }

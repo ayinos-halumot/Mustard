@@ -95,6 +95,15 @@ data class DownloadTaskEntity(
     /** 下载完成时的平均速度（字节/秒）；完成态展示用，进行中为 0 */
     @ColumnInfo(defaultValue = "0")
     val avgSpeed: Long = 0,
+    /**
+     * 批量下载批次 ID：同一次批量操作入队的文件共用同一个值；空串 = 单文件任务，
+     * 继续沿用原有「进度通知 + 个体结果通知」逻辑。
+     */
+    @ColumnInfo(defaultValue = "''")
+    val batchId: String = "",
+    /** 批次展示标题（解析结果标题 / 文件夹名）；空串时通知回退为「正在下载 N 个文件」 */
+    @ColumnInfo(defaultValue = "''")
+    val batchTitle: String = "",
     val createTime: Long = System.currentTimeMillis()
 ) {
     companion object {

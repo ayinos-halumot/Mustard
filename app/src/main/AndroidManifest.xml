@@ -21,6 +21,10 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 后台监听剪贴板（ClipboardWatchService，默认关闭）：剪贴板监听不属于任何既有前台服务类型，
+         按 specialUse 申报。不用 dataSync 是因为 Android 15+ 对 dataSync 有 6 小时/天的总时长上限，
+         会把需要常驻的监听中途掐断。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Android 16 实时更新（OPPO ColorOS 16 流体云按此规范接入）：把下载进度提升为「进行中」通知 -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
@@ -212,6 +216,17 @@
             android:name=".data.download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- 后台监听剪贴板：设置里打开开关后由设置页 / MainActivity.onCreate 启动的常驻前台服务（默认关闭）。
+             只在本 App 进程内使用，exported=false；类型 specialUse 必须在 API 34+ 声明 subtype 属性。 -->
+        <service
+            android:name=".data.clipboard.ClipboardWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="clipboard_watch" />
+        </service>
 
         <!-- 文件共享：导出日志等场景（ACTION_SEND 分享） -->
         <provider

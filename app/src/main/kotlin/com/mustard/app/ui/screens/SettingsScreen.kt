@@ -121,6 +121,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mustard.app.R
 import com.mustard.app.data.backup.AuthBackupManager
 import com.mustard.app.data.backup.AuthCrypto
+import com.mustard.app.data.clipboard.ClipboardWatchService
 import com.mustard.app.data.download.DownloadDebugLog
 import com.mustard.app.data.download.DownloadPlatform
 import com.mustard.app.data.download.DownloadSaver
@@ -140,6 +141,7 @@ import com.mustard.app.util.AppLinks
 import com.mustard.app.util.AppStrings
 import com.mustard.app.util.DiagnosticLog
 import com.mustard.app.util.LogExporter
+import com.mustard.app.util.PermissionState
 import com.mustard.app.util.StorageDirs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -178,6 +180,8 @@ internal fun openNotificationSettings(context: Context) {
 private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("yunx_contact", text))
+    // 告知剪贴板监听：这条是 App 自己写的，后台回调读到同一文本时跳过，不自己提醒自己
+    ClipboardWatchService.markSelfCopy(text)
 }
 
 /** 用系统浏览器打开链接：没有可用浏览器时退化成复制链接，不静默失败 */
@@ -253,6 +257,22 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     // 下载保存目录：内置下载器存 SAF tree Uri；Gopeed 引擎只能按真实路径写，所以另存一份路径字符串
     val settingsRepo = remember { SettingsRepository(context) }
+    // 后台监听剪贴板（默认关）：开关意愿存 SettingsRepository.clipboardWatch，实际监听由 ClipboardWatchService 做
+    var clipboardWatchOn by remember { mutableStateOf(settingsRepo.clipboardWatch) }
+    // 通知权限（Android 13+）：未授予时先申请，授权后才打开开关并启动前台服务
+    val clipboardWatchPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && PermissionState.notificationsEnabled(context)) {
+            clipboardWatchOn = true
+            settingsRepo.clipboardWatch = true
+            ClipboardWatchService.start(context)
+        } else {
+            clipboardWatchOn = false
+            settingsRepo.clipboardWatch = false
+            SnackbarController.show(AppStrings.get(R.string.settings_clipboard_watch_need_perm))
+        }
+    }
     var downloadDirUri by remember { mutableStateOf(settingsRepo.downloadDirUri) }
     var engineDirPath by remember { mutableStateOf(settingsRepo.engineDownloadDir) }
     var showEngineDirDialog by remember { mutableStateOf(false) }
@@ -536,6 +556,40 @@ fun SettingsScreen(
             checked = ThemeController.clipboardSuggestEnabled,
             trailing = {
                 Switch(checked = ThemeController.clipboardSuggestEnabled, onCheckedChange = null)
+            }
+        )
+
+        Spacer(modifier = Modifier.height(ListGroupGap))
+
+        // 后台监听剪贴板（默认关）：开启 = 通知权限就绪 + 写开关 + 启动前台服务；关闭 = 写开关 + 停服务撤通知
+        SettingsItem(
+            icon = Icons.Outlined.Notifications,
+            shape = listGroupShape(ListGroupPos.MIDDLE),
+            title = stringResource(R.string.settings_clipboard_watch),
+            description = stringResource(
+                if (clipboardWatchOn) R.string.settings_clipboard_watch_desc_on
+                else R.string.settings_clipboard_watch_desc_off
+            ),
+            onClick = {
+                if (clipboardWatchOn) {
+                    clipboardWatchOn = false
+                    settingsRepo.clipboardWatch = false
+                    ClipboardWatchService.stop(context)
+                } else if (PermissionState.canRequestNotifications(context)) {
+                    clipboardWatchPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else if (!PermissionState.notificationsEnabled(context)) {
+                    // 运行时权限已过（被拒后不再弹框）或总开关被关：引导到系统通知设置页
+                    PermissionState.openNotificationSettings(context)
+                    SnackbarController.show(AppStrings.get(R.string.settings_clipboard_watch_need_perm))
+                } else {
+                    clipboardWatchOn = true
+                    settingsRepo.clipboardWatch = true
+                    ClipboardWatchService.start(context)
+                }
+            },
+            checked = clipboardWatchOn,
+            trailing = {
+                Switch(checked = clipboardWatchOn, onCheckedChange = null)
             }
         )
 

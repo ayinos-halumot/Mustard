@@ -71,6 +71,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
@@ -131,6 +132,26 @@ data class DownloadResourceDebug(
 )
 
 private const val TAG = "YunX-DL"
+
+/** 批次任务被删除（取消）后的内存态：不再出现在 DB 里，但计入批次总文件数与终态判定。 */
+private const val BATCH_STATUS_CANCELLED = -1
+
+private data class BatchTaskSnapshot(
+    var downloaded: Long = 0L,
+    var total: Long = 0L,
+    var status: Int = DownloadTaskEntity.STATUS_PENDING,
+    var live: Boolean = true
+)
+
+private class BatchState(
+    val batchId: String,
+    var title: String,
+    var sealed: Boolean,
+    val tasks: LinkedHashMap<Long, BatchTaskSnapshot> = LinkedHashMap(),
+    var lastNotifyAt: Long = 0L,
+    var lastNotifyPercent: Int = -1,
+    var resultEmitted: Boolean = false
+)
 
 /** 单文件 Range 分片的安全并发上限。迅雷等 CDN 对单文件并发 Range 有阈值，
  *  超过约 8 个并发会把多余请求降级为 200 整文件（忽略 Range），
@@ -395,6 +416,34 @@ class DownloadManager(
 
     /** 更新前台通知进度（500ms 最小间隔 + 5% 变化 / 2 秒兜底；total<=0 时不确定进度） */
     private fun notifyProgress(id: Long, fileName: String, new: Long, total: Long) {
+        val batchId = taskBatchIds[id].orEmpty()
+        if (batchId.isNotBlank()) {
+            // 同批任务只更新内存聚合快照，由 refreshBatch 统一发一条批次通知；
+            // 单文件任务仍走下面的原节流与 1001 前台通知，行为保持不变。
+            synchronized(batchLock) {
+                val state = batchStates[batchId]
+                val snapshot = state?.tasks?.get(id)
+                // 已取消/已收尾任务残留的 IO 回调不得把批次快照复活
+                if (snapshot != null &&
+                    (snapshot.status == BATCH_STATUS_CANCELLED ||
+                        snapshot.status == DownloadTaskEntity.STATUS_COMPLETED ||
+                        snapshot.status == DownloadTaskEntity.STATUS_FAILED)
+                ) {
+                    return
+                }
+                if (snapshot != null) {
+                    snapshot.downloaded = new.coerceAtLeast(0L)
+                    snapshot.total = total.coerceAtLeast(0L)
+                    snapshot.status = DownloadTaskEntity.STATUS_DOWNLOADING
+                    snapshot.live = true
+                }
+                if (state != null) state.resultEmitted = false
+            }
+            refreshBatch(batchId)
+            return
+        }
+        // 有活跃批次时 1001 归主批次聚合展示；单文件进度让位，批次结束后自动恢复由单文件接管。
+        if (synchronized(batchLock) { primaryBatchId != null }) return
         val now = System.currentTimeMillis()
         val percent = if (total > 0) ((new * 100 / total).toInt().coerceIn(0, 100)) else -1
         val lastAt = lastNotifyTs.get()
@@ -436,6 +485,394 @@ class DownloadManager(
             i++
         }
         return String.format("%.1f %s", value, units[i])
+    }
+
+    // ---------- 批量下载聚合（进度 / 终态汇总 / 唯一结果通知） ----------
+
+    private fun registerBatchTask(id: Long, batchId: String, batchTitle: String, size: Long) {
+        taskBatchIds[id] = batchId
+        synchronized(batchLock) {
+            val state = batchStates.getOrPut(batchId) { BatchState(batchId, batchTitle, sealed = false) }
+            if (state.title.isBlank() && batchTitle.isNotBlank()) state.title = batchTitle
+            state.tasks[id] = BatchTaskSnapshot(
+                downloaded = 0L,
+                total = size.coerceAtLeast(0L),
+                status = DownloadTaskEntity.STATUS_PENDING,
+                live = false
+            )
+            state.resultEmitted = false
+        }
+    }
+
+    /**
+     * 进程重启/懒恢复：按任务的 batchId 从库里拉回整批成员与标题，保留其历史终态，
+     * 之后恢复任一任务时仍按整批汇总而不是退化成单文件通知。
+     */
+    private suspend fun ensureBatchLoaded(task: DownloadTaskEntity) {
+        val batchId = task.batchId
+        if (batchId.isBlank()) return
+        taskBatchIds[task.id] = batchId
+        val alreadyLoaded = synchronized(batchLock) {
+            val state = batchStates[batchId]
+            if (state == null) {
+                false
+            } else {
+                if (!state.tasks.containsKey(task.id)) {
+                    state.tasks[task.id] = BatchTaskSnapshot(
+                        downloaded = task.downloadedSize.coerceAtLeast(0L),
+                        total = task.totalSize.coerceAtLeast(0L),
+                        status = task.status,
+                        live = false
+                    )
+                }
+                if (state.title.isBlank() && task.batchTitle.isNotBlank()) state.title = task.batchTitle
+                true
+            }
+        }
+        if (alreadyLoaded) return
+        val rows = runCatching { dao.listByBatch(batchId) }.getOrDefault(emptyList())
+        val allRows = if (rows.any { it.id == task.id }) rows else rows + task
+        synchronized(batchLock) {
+            val existing = batchStates[batchId]
+            if (existing != null) {
+                if (!existing.tasks.containsKey(task.id)) {
+                    existing.tasks[task.id] = BatchTaskSnapshot(
+                        downloaded = task.downloadedSize.coerceAtLeast(0L),
+                        total = task.totalSize.coerceAtLeast(0L),
+                        status = task.status,
+                        live = false
+                    )
+                }
+                if (existing.title.isBlank() && task.batchTitle.isNotBlank()) existing.title = task.batchTitle
+                return@synchronized
+            }
+            val title = allRows.firstOrNull { it.batchTitle.isNotBlank() }?.batchTitle ?: task.batchTitle
+            val state = BatchState(batchId, title, sealed = true)
+            allRows.forEach { row ->
+                taskBatchIds[row.id] = batchId
+                val restoredStatus = if (row.status == DownloadTaskEntity.STATUS_PENDING ||
+                    row.status == DownloadTaskEntity.STATUS_DOWNLOADING
+                ) {
+                    // 进程已重启，内存里没有对应的运行协程：先按暂停态恢复，等真正 start/引擎
+                    // 同步推进时再由 markRunning/notifyProgress 改回下载中，避免批次永远等不到终态。
+                    DownloadTaskEntity.STATUS_PAUSED
+                } else {
+                    row.status
+                }
+                state.tasks[row.id] = BatchTaskSnapshot(
+                    downloaded = row.downloadedSize.coerceAtLeast(0L),
+                    total = row.totalSize.coerceAtLeast(0L),
+                    status = restoredStatus,
+                    live = false
+                )
+            }
+            batchStates[batchId] = state
+        }
+    }
+
+    /** 调用方全部入队结束后封口：只有封口后全部终态才发唯一汇总结果，避免首个文件先下完就误报。 */
+    fun sealBatch(batchId: String) {
+        if (batchId.isBlank()) return
+        synchronized(batchLock) {
+            val state = batchStates[batchId] ?: return
+            state.sealed = true
+        }
+        refreshBatch(batchId, force = true)
+    }
+
+    private fun markBatchTaskRunning(id: Long) {
+        val batchId = taskBatchIds[id].orEmpty()
+        if (batchId.isBlank()) return
+        synchronized(batchLock) {
+            val state = batchStates[batchId] ?: return
+            state.tasks[id]?.let {
+                it.status = DownloadTaskEntity.STATUS_DOWNLOADING
+                it.live = true
+            }
+            state.resultEmitted = false
+        }
+        refreshBatch(batchId)
+    }
+
+    private fun markBatchTaskQueued(id: Long) {
+        val batchId = taskBatchIds[id].orEmpty()
+        if (batchId.isBlank()) return
+        synchronized(batchLock) {
+            val state = batchStates[batchId] ?: return
+            state.tasks[id]?.let {
+                it.status = DownloadTaskEntity.STATUS_PENDING
+                it.live = true
+            }
+            state.resultEmitted = false
+        }
+        refreshBatch(batchId, force = true)
+    }
+
+    private fun markBatchTaskPaused(id: Long) {
+        val batchId = taskBatchIds[id].orEmpty()
+        if (batchId.isBlank()) return
+        synchronized(batchLock) {
+            val state = batchStates[batchId] ?: return
+            state.tasks[id]?.let {
+                it.status = DownloadTaskEntity.STATUS_PAUSED
+                it.live = false
+            }
+        }
+        refreshBatch(batchId, force = true)
+    }
+
+    private fun markBatchTaskCancelled(id: Long) {
+        val batchId = taskBatchIds[id].orEmpty()
+        if (batchId.isBlank()) return
+        synchronized(batchLock) {
+            batchStates[batchId]?.tasks?.get(id)?.let {
+                it.status = BATCH_STATUS_CANCELLED
+                it.live = false
+            }
+        }
+        refreshBatch(batchId, force = true)
+    }
+
+    /** 合并/抽音轨等阶段进度：批次任务仍走聚合刷新，单文件保持原来的 2 秒节流与前台通知。 */
+    private fun notifyTaskPhase(id: Long, fileName: String, percent: Int, phaseText: String) {
+        val batchId = taskBatchIds[id].orEmpty()
+        if (batchId.isNotBlank()) {
+            refreshBatch(batchId)
+            return
+        }
+        if (synchronized(batchLock) { primaryBatchId != null }) return
+        val now = System.currentTimeMillis()
+        if (now - lastNotifyTs.get() >= notifyThrottleMs) {
+            lastNotifyTs.set(now)
+            DownloadService.update(context, fileName, percent, phaseText, showSpeedProvider())
+        }
+    }
+
+    private fun isBatchActiveLocked(state: BatchState): Boolean =
+        state.tasks.values.any {
+            it.live && (it.status == DownloadTaskEntity.STATUS_PENDING ||
+                it.status == DownloadTaskEntity.STATUS_DOWNLOADING)
+        }
+
+    private fun isBatchTerminalLocked(state: BatchState): Boolean =
+        state.tasks.values.all {
+            it.status == DownloadTaskEntity.STATUS_COMPLETED ||
+                it.status == DownloadTaskEntity.STATUS_FAILED ||
+                it.status == BATCH_STATUS_CANCELLED
+        }
+
+    /**
+     * 构造并安排一次聚合进度发布。所有任务字节都来自同一批次快照：
+     * sum(已下载) / sum(总量)；任一任务总量未知（<=0）时整体走不确定进度（-1），不伪造百分比。
+     */
+    private fun appendBatchOngoingLocked(
+        state: BatchState,
+        isPrimary: Boolean,
+        force: Boolean,
+        now: Long,
+        actions: MutableList<() -> Unit>
+    ) {
+        val entries = state.tasks.entries.toList()
+        if (entries.isEmpty() || !isBatchActiveLocked(state)) return
+        val totalFiles = entries.size
+        val completedFiles = entries.count { it.value.status == DownloadTaskEntity.STATUS_COMPLETED }
+        val unknownTotal = entries.any { it.value.total <= 0L }
+        val sumDownloaded = entries.sumOf { entry ->
+            val snapshot = entry.value
+            if (snapshot.total > 0L) snapshot.downloaded.coerceIn(0L, snapshot.total)
+            else snapshot.downloaded.coerceAtLeast(0L)
+        }
+        val totalBytes = if (unknownTotal) -1L else entries.sumOf { it.value.total.coerceAtLeast(0L) }
+        val effectiveDownloaded = if (totalBytes > 0L) sumDownloaded.coerceIn(0L, totalBytes) else sumDownloaded
+        val percent = if (totalBytes > 0L) {
+            ((effectiveDownloaded.toDouble() / totalBytes.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        } else {
+            -1
+        }
+        val lastAt = state.lastNotifyAt
+        val lastPercent = state.lastNotifyPercent
+        val elapsed = now - lastAt
+        val firstReport = lastAt == 0L
+        val percentDue = percent >= 0 && (
+            lastPercent < 0 || percent < lastPercent || percent - lastPercent >= notifyPercentStep || percent == 100
+            )
+        val due = force || firstReport || (
+            elapsed >= notifyMinIntervalMs && (percentDue || elapsed >= notifyThrottleMs)
+            )
+        if (!due) return
+        state.lastNotifyAt = now
+        state.lastNotifyPercent = percent
+
+        val speedSum = entries.sumOf { entry ->
+            val snapshot = entry.value
+            val running = snapshot.live && (
+                snapshot.status == DownloadTaskEntity.STATUS_PENDING ||
+                    snapshot.status == DownloadTaskEntity.STATUS_DOWNLOADING
+                )
+            if (running) _stats.value[entry.key]?.speed ?: 0L else 0L
+        }
+        val speedText = if (speedSum > 0L) formatSpeed(speedSum) else ""
+        val detailBase = if (percent in 0..100 && totalBytes > 0L) {
+            AppStrings.get(
+                R.string.ed_notif_batch_progress,
+                completedFiles,
+                totalFiles,
+                percent,
+                DownloadService.formatBytes(effectiveDownloaded),
+                DownloadService.formatBytes(totalBytes)
+            )
+        } else {
+            AppStrings.get(
+                R.string.ed_notif_batch_progress_unknown,
+                completedFiles,
+                totalFiles,
+                DownloadService.formatBytes(effectiveDownloaded)
+            )
+        }
+        val detailText = if (speedText.isNotBlank()) {
+            detailBase + " · " + AppStrings.get(R.string.ed_notif_speed, speedText)
+        } else {
+            detailBase
+        }
+        val title = state.title.takeIf { it.isNotBlank() }
+            ?: AppStrings.get(R.string.ed_notif_batch_downloading_title, totalFiles)
+        val shortText = if (percent in 0..100) "$completedFiles/$totalFiles · $percent%"
+        else "$completedFiles/$totalFiles"
+        val ownId = DownloadService.batchOngoingNotificationId(state.batchId)
+        val serviceProgress = if (totalBytes > 0L) percent else -1
+        val serviceTotal = if (totalBytes > 0L) totalBytes else -1L
+        val showSpeed = showSpeedProvider()
+        if (isPrimary) {
+            // 1001 为前台服务通知：先撤掉自己可能残留的独立通知，再由服务用 startForeground 更新。
+            actions.add { DownloadService.cancelBatchOngoing(context, ownId) }
+            actions.add {
+                DownloadService.updateBatchForeground(
+                    context, title, serviceProgress, effectiveDownloaded, serviceTotal,
+                    detailText, shortText, showSpeed
+                )
+            }
+        } else {
+            actions.add {
+                DownloadService.notifyBatchOngoing(
+                    context, ownId, title, serviceProgress, effectiveDownloaded, serviceTotal,
+                    detailText, shortText, showSpeed
+                )
+            }
+        }
+    }
+
+    /**
+     * 批次聚合入口：按条件节流、选出 1001 的主批次，并处理：
+     * - 有活跃任务：首/最早活跃批次用 1001，其余批次各用独立聚合 ID；
+     * - 全部暂停/尚未封口且暂无活跃任务：撤销本批 ongoing，不发完成；
+     * - 已封口且全部终态：撤销 ongoing，发唯一汇总结果并在本轮标记 resultEmitted 防重。
+     */
+    private fun refreshBatch(batchId: String, force: Boolean = false) {
+        if (batchId.isBlank()) return
+        val now = System.currentTimeMillis()
+        synchronized(batchLock) {
+            val state = batchStates[batchId] ?: return
+            val members = state.tasks.values.toList()
+            if (members.isEmpty()) return
+            val active = isBatchActiveLocked(state)
+            val terminal = isBatchTerminalLocked(state)
+            val serviceActive = activeTaskCount.get() > 0 || DownloadService.isKeepAliveActive()
+            val oldPrimary = primaryBatchId
+            val oldPrimaryValid = oldPrimary != null && serviceActive &&
+                batchStates[oldPrimary]?.let { isBatchActiveLocked(it) } == true
+            if (!oldPrimaryValid) {
+                primaryBatchId = if (serviceActive) {
+                    batchStates.values.firstOrNull { isBatchActiveLocked(it) }?.batchId
+                } else {
+                    null
+                }
+            }
+            val primaryChanged = oldPrimary != primaryBatchId
+            val actions = ArrayList<() -> Unit>()
+            val ownId = DownloadService.batchOngoingNotificationId(batchId)
+            if (!active) {
+                actions.add { DownloadService.cancelBatchOngoing(context, ownId) }
+                if (state.sealed && terminal && !state.resultEmitted) {
+                    state.resultEmitted = true
+                    val successCount = members.count { it.status == DownloadTaskEntity.STATUS_COMPLETED }
+                    val failedCount = members.count { it.status == DownloadTaskEntity.STATUS_FAILED }
+                    val totalCount = members.size
+                    // 整批全被用户删除/取消时不弹「下载完成」
+                    if (successCount > 0 || failedCount > 0) {
+                        val resultTitle = if (failedCount > 0) {
+                            AppStrings.get(R.string.ed_notif_batch_partial, successCount, failedCount)
+                        } else {
+                            AppStrings.get(R.string.ed_notif_batch_completed, totalCount)
+                        }
+                        val resultText = state.title.takeIf { it.isNotBlank() }
+                            ?: AppStrings.get(R.string.ed_notif_batch_result_text, totalCount)
+                        val resultId = DownloadService.batchResultNotificationId(batchId)
+                        actions.add {
+                            DownloadService.notifyBatchResult(
+                                context, resultId, resultTitle, resultText,
+                                success = failedCount == 0, promote = showSpeedProvider()
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (state.resultEmitted) state.resultEmitted = false
+                appendBatchOngoingLocked(
+                    state,
+                    isPrimary = primaryBatchId == batchId,
+                    force = force || (primaryChanged && primaryBatchId == batchId),
+                    now = now,
+                    actions = actions
+                )
+            }
+            // 原主批次退出后，把下一个活跃批次接回 1001，并撤掉它之前的独立通知。
+            val newPrimary = primaryBatchId
+            if (primaryChanged && newPrimary != null && newPrimary != batchId) {
+                val newPrimaryState = batchStates[newPrimary]
+                if (newPrimaryState != null && isBatchActiveLocked(newPrimaryState)) {
+                    appendBatchOngoingLocked(
+                        newPrimaryState, isPrimary = true, force = true, now = now, actions = actions
+                    )
+                }
+            }
+            // 通知 Binder 调用在批次锁内串行执行，避免两个批次并发刷新导致 1001/独立通知乱序覆盖。
+            actions.forEach { action -> runCatching { action() } }
+        }
+    }
+
+    /** 任务终态统一出口：单文件照旧发个体结果；批次任务只改聚合快照，由批次统一发一条汇总。 */
+    private fun notifyTaskResult(
+        id: Long,
+        fileName: String,
+        success: Boolean,
+        error: String = "",
+        promote: Boolean = true,
+        completedTotal: Long = -1L
+    ) {
+        val batchId = taskBatchIds[id].orEmpty()
+        if (batchId.isBlank()) {
+            DownloadService.notifyResult(context, id, fileName, success, error, promote)
+            return
+        }
+        synchronized(batchLock) {
+            val state = batchStates[batchId]
+            if (state != null) {
+                val snapshot = state.tasks[id] ?: BatchTaskSnapshot().also { state.tasks[id] = it }
+                if (snapshot.status == BATCH_STATUS_CANCELLED ||
+                    snapshot.status == DownloadTaskEntity.STATUS_COMPLETED ||
+                    snapshot.status == DownloadTaskEntity.STATUS_FAILED
+                ) {
+                    return
+                }
+                snapshot.live = false
+                snapshot.status = if (success) DownloadTaskEntity.STATUS_COMPLETED else DownloadTaskEntity.STATUS_FAILED
+                if (success) {
+                    if (completedTotal > 0L) snapshot.total = completedTotal
+                    if (snapshot.total > 0L) snapshot.downloaded = snapshot.total
+                }
+            }
+        }
+        refreshBatch(batchId, force = true)
     }
 
     /**
@@ -585,6 +1022,15 @@ class DownloadManager(
 
     /** 任务下载完成后的清理回调（如删除网盘临时转存文件；下载成功后才触发） */
     private val taskCallbacks = ConcurrentHashMap<Long, suspend () -> Unit>()
+
+    /**
+     * 批量下载聚合状态（batchId → 状态）：同批任务的进度、终态和通知节流都在这里汇总。
+     * 入队时登记；进程重启后由 [ensureBatchLoaded] 按 DB 里的 batchId 懒加载恢复。
+     */
+    private val batchLock = Any()
+    private val batchStates = LinkedHashMap<String, BatchState>()
+    private var primaryBatchId: String? = null
+    private val taskBatchIds = ConcurrentHashMap<Long, String>()
 
     /**
      * DASH 合轨任务的**音轨请求头**：与 [taskHeaders] 同寿命（入队写入、终态清理），
@@ -745,6 +1191,12 @@ class DownloadManager(
          * [fileName] 应当已经是 `.m4a` 名字。带这个标记的任务**强制走内置下载器**（引擎没有后处理能力）。
          */
         audioOnly: Boolean = false,
+        /**
+         * 批量下载批次 ID：同一次批量操作的全部文件传同一个值；空串 = 单文件任务（保持现行通知行为）。
+         */
+        batchId: String = "",
+        /** 批次展示标题（如解析结果标题 / 文件夹名）；空串由通知回退为「正在下载 N 个文件」 */
+        batchTitle: String = "",
         /** 下载成功完成后的清理回调（如删除网盘临时转存文件）；失败/取消不触发。
          * 注意：必须是最后一个参数（调用点有大量尾随 lambda 用法，放它之后会编译失败）。 */
         onComplete: suspend () -> Unit = {}
@@ -752,6 +1204,8 @@ class DownloadManager(
         // 磁力链接只能交给 Gopeed 引擎（见 magnetBlockReason）；平台标识同时落库，便于事后区分
         val isMagnet = MagnetLink.isMagnet(url)
         val taskPlatform = if (isMagnet) DownloadPlatform.MAGNET else platform
+        val taskBatchId = batchId.trim()
+        val taskBatchTitle = if (taskBatchId.isBlank()) "" else batchTitle.trim()
         // 文件名兜底：空白时从 URL 推导，避免保存时变成时间戳。
         // 磁力链接走 dn= 里自带的显示名（元数据到手后再换成真正的种子名，见 completeEngineTask）
         val rawName = fileName.ifBlank {
@@ -778,10 +1232,13 @@ class DownloadManager(
                     mergeAudioHeadersJson = if (mergeAudioUrl.isNotBlank()) encodeHeaders(mergeAudioHeaders) else "",
                     motionUrl = motionUrl,
                     audioOnly = audioOnly,
-                    platform = taskPlatform
+                    platform = taskPlatform,
+                    batchId = taskBatchId,
+                    batchTitle = taskBatchTitle
                 )
             )
         }
+        if (taskBatchId.isNotBlank()) registerBatchTask(id, taskBatchId, taskBatchTitle, size)
         // 诊断日志：任务入队（下载模块记体积/平台，操作模块记一笔「用户加了任务」）
         DiagnosticLog.log(
             DiagnosticLog.DOWNLOAD, "task_enqueue", taskId = id, status = "pending",
@@ -820,8 +1277,8 @@ class DownloadManager(
             taskFallbackUrls.remove(id)
             dao.updateStatus(id, DownloadTaskEntity.STATUS_FAILED)
             dao.updateError(id, blocked)
-            DownloadService.notifyResult(
-                context, id, safeName, success = false, error = blocked, promote = showSpeedProvider()
+            notifyTaskResult(
+                id, safeName, success = false, error = blocked, promote = showSpeedProvider()
             )
             return id
         }
@@ -917,6 +1374,13 @@ class DownloadManager(
             DownloadDebugLog.record(id, "失败", "引擎建任务失败：${e.message ?: e.javaClass.simpleName}")
             dao.updateStatus(id, DownloadTaskEntity.STATUS_FAILED)
             dao.updateError(id, e.message ?: e.toString())
+            // 单文件沿用原行为不单独补结果通知；批次成员要落终态，否则整批汇总会一直等不到封口。
+            if (taskBatchIds[id].orEmpty().isNotBlank()) {
+                notifyTaskResult(
+                    id, fileName, success = false, error = e.message ?: e.javaClass.simpleName,
+                    promote = showSpeedProvider()
+                )
+            }
             return
         }
         Log.d(TAG, "引擎任务已创建：yunxId=$id engineId=$engineTaskId")
@@ -957,6 +1421,7 @@ class DownloadManager(
                 }
                 for (task in pending) {
                     taskEngineIds[task.id] = task.engineTaskId
+                    ensureBatchLoaded(task)
                     val status = runCatching {
                         withContext(Dispatchers.IO) { GopeedEngine.taskStatus(task.engineTaskId) }
                     }.getOrNull() ?: continue
@@ -975,8 +1440,8 @@ class DownloadManager(
                             taskStartTimes.remove(task.id)
                             releaseEngineTaskMemory(task.id)
                             if (engineKeepAliveIds.remove(task.id)) onTaskFinished()
-                            DownloadService.notifyResult(
-                                context, task.id, task.fileName,
+                            notifyTaskResult(
+                                task.id, task.fileName,
                                 success = false, error = AppStrings.get(R.string.ed_engine_download_failed),
                                 promote = showSpeedProvider()
                             )
@@ -984,6 +1449,7 @@ class DownloadManager(
                         "pause" -> {
                             dao.updateStatus(task.id, DownloadTaskEntity.STATUS_PAUSED)
                             _stats.update { it - task.id }
+                            markBatchTaskPaused(task.id)
                             // 引擎侧自己变暂停（进程重启后未续传等）：保活到此为止，用户点继续时会重新拉起
                             if (engineKeepAliveIds.remove(task.id)) onTaskFinished()
                         }
@@ -993,6 +1459,7 @@ class DownloadManager(
                             // 进度一律不动（排队中引擎报的是 0）：任务被挤出后重新上车时，库里的进度还是上次那份。
                             dao.updateStatus(task.id, DownloadTaskEntity.STATUS_PENDING)
                             _stats.update { it - task.id }
+                            markBatchTaskQueued(task.id)
                             DiagnosticLog.log(
                                 DiagnosticLog.DOWNLOAD, "task_queued", taskId = task.id, status = "wait",
                                 summary = "engineId=${task.engineTaskId} 超出最大同时下载任务数，引擎排队中"
@@ -1082,9 +1549,9 @@ class DownloadManager(
         releaseEngineTaskMemory(task.id)
         // 保活收尾 + 结果通知（与内置下载器走同一条前台通知通道）
         if (engineKeepAliveIds.remove(task.id)) onTaskFinished()
-        DownloadService.notifyResult(
-            context, task.id, realName,
-            success = true, promote = showSpeedProvider()
+        notifyTaskResult(
+            task.id, realName,
+            success = true, promote = showSpeedProvider(), completedTotal = size
         )
         taskCallbacks.remove(task.id)?.let { cb -> runCatching { cb() } }
     }
@@ -1098,6 +1565,7 @@ class DownloadManager(
     /** 引擎任务暂停：异步转发给引擎，状态由同步循环回写 */
     private fun pauseEngineTask(id: Long, engineId: String) {
         _stats.update { it - id }
+        markBatchTaskPaused(id)
         // 用户主动暂停：保活立刻收尾，前台服务/WakeLock 不再为它保持
         if (engineKeepAliveIds.remove(id)) onTaskFinished()
         scope.launch {
@@ -1188,9 +1656,9 @@ class DownloadManager(
                         DownloadDebugLog.record(id, "失败", reason)
                         dao.updateStatus(id, DownloadTaskEntity.STATUS_FAILED)
                         dao.updateError(id, reason)
-                        // 终态通知：失败同样先出流体云胶囊，随后转为可划掉的普通通知
-                        DownloadService.notifyResult(
-                            context, id, dao.get(id)?.fileName ?: AppStrings.get(R.string.ed_default_task_name),
+                        // 终态统一出口：批次任务只汇总，单文件仍发个体结果通知
+                        notifyTaskResult(
+                            id, dao.get(id)?.fileName ?: AppStrings.get(R.string.ed_default_task_name),
                             success = false, error = reason, promote = showSpeedProvider()
                         )
                     } else {
@@ -1219,12 +1687,22 @@ class DownloadManager(
 
     /** 任务开始/结束计数：控制前台服务生命周期（有任务在下载即保持前台） */
     private suspend fun onTaskStarted(id: Long) {
+        val task = runCatching { dao.get(id) }.getOrNull()
+        val batchId = task?.batchId.orEmpty()
+        if (task != null && batchId.isNotBlank()) ensureBatchLoaded(task)
         if (activeTaskCount.getAndIncrement() == 0) {
-            val name = runCatching { dao.get(id)?.fileName }.getOrNull()
-                ?: AppStrings.get(R.string.ed_default_task_name)
+            val name = if (batchId.isNotBlank()) {
+                // 首个任务拉起前台服务时先用批次标题占位，避免闪出单个文件名，
+                // 紧接着 markBatchTaskRunning → refreshBatch 会替换为聚合进度。
+                val stateTitle = synchronized(batchLock) { batchStates[batchId]?.title.orEmpty() }
+                stateTitle.ifBlank { AppStrings.get(R.string.ed_notif_downloading_default) }
+            } else {
+                task?.fileName ?: AppStrings.get(R.string.ed_default_task_name)
+            }
             // 走引用计数版：内核包下载（KernelProvisioner）也在用同一条前台服务，谁都不能直接停
             DownloadService.acquire(context, name, showSpeedProvider())
         }
+        if (batchId.isNotBlank()) markBatchTaskRunning(id)
         // 锁屏保持下载：开启时获取 PARTIAL_WAKE_LOCK（息屏维持 CPU/网络）
         acquireWakeLockIfNeeded()
     }
@@ -1268,6 +1746,7 @@ class DownloadManager(
         downloader.cancelCalls(id)
         val deferred = synchronized(jobsLock) { activeJobs.remove(id) }
         _stats.update { it - id }
+        markBatchTaskPaused(id)
         scope.launch {
             // 等协程真正退出（确保没有半截写入）后，以磁盘 part/seg 真实大小为准回写进度：
             // 暂停瞬间最后一次 onBytes 可能被取消丢弃，DB 落后于磁盘 → 恢复时进度回跳
@@ -1308,6 +1787,7 @@ class DownloadManager(
         // 立即中断该任务所有分片网络请求
         downloader.cancelCalls(id)
         _stats.update { it - id }
+        markBatchTaskCancelled(id)
         taskHeaders.remove(id)
         taskFallbackUrls.remove(id)
         taskPartDigests.remove(id)
@@ -2138,9 +2618,9 @@ class DownloadManager(
         dao.updateProgress(id, DownloadTaskEntity.STATUS_DOWNLOADING, hlsTotal, hlsTotal)
         completeWithAvg(id, savedPath, hlsTotal)
         Log.d(TAG, "hlsDownload: id=$id 下载完成 savedPath=$savedPath size=${hlsFile.length()}")
-        // 终态通知：完成后流体云先显示「下载完成」胶囊，随后转为可划掉的普通通知
-        DownloadService.notifyResult(
-            context, id, task.fileName, success = true, promote = showSpeedProvider()
+        // 终态统一出口：批次任务只更新聚合并在整批结束时发一条汇总
+        notifyTaskResult(
+            id, task.fileName, success = true, promote = showSpeedProvider(), completedTotal = hlsTotal
         )
         taskCallbacks.remove(id)?.let { cb -> runCatching { cb() } }
         _stats.update { it - id }
@@ -2192,11 +2672,8 @@ class DownloadManager(
                     )
                     DownloadDebugLog.record(id, "合并进度", "$percent%")
                 }
-                // 通知沿用下载中那条 2 秒节流（回调很密，别把系统通知刷爆）
-                if (now - lastNotifyTs.get() >= notifyThrottleMs) {
-                    lastNotifyTs.set(now)
-                    DownloadService.update(context, task.fileName, percent, DownloadService.MERGE_TEXT, showSpeedProvider())
-                }
+                // 单文件保持 2 秒节流；批次任务由聚合通知按批次节流刷新
+                notifyTaskPhase(id, task.fileName, percent, DownloadService.MERGE_TEXT)
             }
             // 同步合轨是 IO 密集（逐样本重封装），切 IO 线程跑，避免占满 Default 下载协程（同 finishDownload 的处理）
             reportDashMergeProgress(0)
@@ -2216,8 +2693,8 @@ class DownloadManager(
             val total = mergedFile.length()
             completeWithAvg(id, savedPath, total)
             Log.d(TAG, "dashMergeDownload: id=$id 合轨完成 savedPath=$savedPath size=$total")
-            DownloadService.notifyResult(
-                context, id, task.fileName, success = true, promote = showSpeedProvider()
+            notifyTaskResult(
+                id, task.fileName, success = true, promote = showSpeedProvider(), completedTotal = total
             )
             taskCallbacks.remove(id)?.let { cb -> runCatching { cb() } }
             _stats.update { it - id }
@@ -2267,16 +2744,9 @@ class DownloadManager(
                 streamUrlToFile(task.url, headers, source, id, task.fileName, progress, lastAt, totalBytes, streamRecorder)
             }
             // 抽取阶段单独报状态：此时下载进度已经是 100%，不说明的话用户看到的就是「下完了却不动」
-            val extractLastAt = AtomicLong(0L)
             val extractOk = withContext(Dispatchers.IO) {
                 AudioExtractor.extract(source, audioFile) { percent ->
-                    val now = System.currentTimeMillis()
-                    if (now - extractLastAt.get() >= notifyThrottleMs) {
-                        extractLastAt.set(now)
-                        DownloadService.update(
-                            context, task.fileName, percent, DownloadService.AUDIO_TEXT, showSpeedProvider()
-                        )
-                    }
+                    notifyTaskPhase(id, task.fileName, percent, DownloadService.AUDIO_TEXT)
                 }
             }
             if (!extractOk) {
@@ -2292,8 +2762,8 @@ class DownloadManager(
             val total = audioFile.length()
             completeWithAvg(id, savedPath, total)
             Log.d(TAG, "audioOnlyDownload: id=$id 抽取完成 savedPath=$savedPath size=$total")
-            DownloadService.notifyResult(
-                context, id, task.fileName, success = true, promote = showSpeedProvider()
+            notifyTaskResult(
+                id, task.fileName, success = true, promote = showSpeedProvider(), completedTotal = total
             )
             taskCallbacks.remove(id)?.let { cb -> runCatching { cb() } }
             _stats.update { it - id }
@@ -2347,8 +2817,8 @@ class DownloadManager(
             val total = mergedFile.length()
             completeWithAvg(id, savedPath, total)
             Log.d(TAG, "motionPhotoDownload: id=$id 动图合成完成 savedPath=$savedPath size=$total")
-            DownloadService.notifyResult(
-                context, id, task.fileName, success = true, promote = showSpeedProvider()
+            notifyTaskResult(
+                id, task.fileName, success = true, promote = showSpeedProvider(), completedTotal = total
             )
             taskCallbacks.remove(id)?.let { cb -> runCatching { cb() } }
             _stats.update { it - id }
@@ -2551,13 +3021,8 @@ class DownloadManager(
                 )
                 DownloadDebugLog.record(id, "合并进度", "$percent% 已合并=$done/$mergeTotal")
             }
-            // 通知沿用下载中那条 2 秒节流（合并回调很密，别把系统通知刷爆）
-            if (now - lastNotifyTs.get() >= notifyThrottleMs) {
-                lastNotifyTs.set(now)
-                DownloadService.update(
-                    context, fileName, percent, DownloadService.MERGE_TEXT, showSpeedProvider()
-                )
-            }
+            // 单文件保持 2 秒节流；批次任务由聚合通知按批次节流刷新
+            notifyTaskPhase(id, fileName, percent, DownloadService.MERGE_TEXT)
         }
         DiagnosticLog.log(
             DiagnosticLog.DOWNLOAD, "merge_start", taskId = id, status = "merging", size = mergeTotal,
@@ -2629,9 +3094,9 @@ class DownloadManager(
             DiagnosticLog.DOWNLOAD, "task_complete", taskId = id, status = "completed", size = total,
             summary = "合并完成 path=$savedPath 分片数=${chunkFiles.size}"
         )
-        // 终态通知：完成后流体云先显示「下载完成」胶囊，随后转为可划掉的普通通知
-        DownloadService.notifyResult(
-            context, id, fileName, success = true, promote = showSpeedProvider()
+        // 终态统一出口：批次任务只更新聚合并在整批结束时发一条汇总
+        notifyTaskResult(
+            id, fileName, success = true, promote = showSpeedProvider(), completedTotal = total
         )
         taskCallbacks.remove(id)?.let { cb ->
             runCatching { cb() }
@@ -2742,6 +3207,9 @@ class DownloadManager(
     }
 
     companion object {
+        /** 为一次批量下载操作生成唯一批次 ID；同一批入队的文件共用它。 */
+        fun newBatchId(): String = UUID.randomUUID().toString()
+
         /**
          * 读缓冲预算占最大堆的比例：取 1/8（256MB 堆 → 32MB 预算）。
          * 原来是 1/16：下载客户端改用 HTTP/1.1 之后，每路在飞只占一份 64KB 读缓冲

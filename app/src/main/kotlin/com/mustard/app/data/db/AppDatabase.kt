@@ -30,7 +30,7 @@ import com.mustard.app.util.DiagnosticLog
 
 @Database(
     entities = [QuarkAccountEntity::class, DownloadTaskEntity::class, UCAccountEntity::class, XunleiAccountEntity::class, BaiduAccountEntity::class, C139AccountEntity::class, Pan123AccountEntity::class, Pan115AccountEntity::class, GuangYaAccountEntity::class, ILanzouAccountEntity::class, LanzouAccountEntity::class, BookmarkEntity::class, VideoAccountEntity::class, ParseHistoryEntity::class],
-    version = 25,
+    version = 26,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -108,7 +108,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_21_22,
                         MIGRATION_22_23,
                         MIGRATION_23_24,
-                        MIGRATION_24_25
+                        MIGRATION_24_25,
+                        MIGRATION_25_26
                     )
                     // 早期开发版（1-8）无可靠 schema；从 v9 起必须保留凭证和下载任务
                     .fallbackToDestructiveMigrationFrom(1, 2, 3, 4, 5, 6, 7, 8)
@@ -400,6 +401,19 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_parse_history_link` " +
                         "ON `parse_history` (`link`)"
                 )
+            }
+        }
+
+        /**
+         * v26：批量下载聚合通知。
+         *
+         * 每个下载任务记录所属批次与批次标题，进程重启/恢复任务时仍能把同一批文件聚合成一条通知。
+         * 默认空串 = 旧任务/单文件任务，行为与升级前完全一致。
+         */
+        private val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `download_task` ADD COLUMN `batchId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `download_task` ADD COLUMN `batchTitle` TEXT NOT NULL DEFAULT ''")
             }
         }
     }

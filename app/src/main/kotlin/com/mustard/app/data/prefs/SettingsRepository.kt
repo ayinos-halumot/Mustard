@@ -427,6 +427,17 @@ class SettingsRepository(context: Context) {
     }
 
     /**
+     * 后台监听剪贴板（默认关）：开启后由 [com.mustard.app.data.clipboard.ClipboardWatchService]
+     * 常驻前台监听剪贴板变化，发现可解析的分享链接时发一条通知，点击直接进解析页自动解析。
+     * ★ 这里只存开关意愿；真正起停服务在设置页开关与 MainActivity.onCreate 的 ensureRunning。
+     */
+    var clipboardWatch: Boolean
+        get() = prefs.getBoolean("clipboard_watch", false)
+        set(value) {
+            prefs.edit().putBoolean("clipboard_watch", value).apply()
+        }
+
+    /**
      * 多账号下载（**实验性**，代号 C1）：默认关。
      *
      * 开启后，同一个网盘登录了多个账号时，批量下载会把每个文件轮换交给不同账号去取直链，

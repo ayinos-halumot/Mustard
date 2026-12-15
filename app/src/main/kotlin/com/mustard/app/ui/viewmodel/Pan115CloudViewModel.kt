@@ -302,6 +302,8 @@ class Pan115CloudViewModel(
         val folder = actionFile ?: return
         if (!folder.isdir) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = folder.fname
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -339,7 +341,9 @@ class Pan115CloudViewModel(
                             fileName = relPath,
                             size = link.size,
                             platform = DownloadPlatform.PAN115,
-                            headers = downloadHeaders(ck, link)
+                            headers = downloadHeaders(ck, link),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -354,6 +358,7 @@ class Pan115CloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_download_folder_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false
@@ -560,6 +565,8 @@ class Pan115CloudViewModel(
         val files = _selected.toList()
         if (files.isEmpty()) return
         viewModelScope.launch {
+            val batchId = DownloadManager.newBatchId()
+            val batchTitle = ""
             isOperating = true
             folderProgress = AppStrings.get(R.string.vc_collecting_files)
             downloadCancelRequested = false
@@ -589,7 +596,9 @@ class Pan115CloudViewModel(
                             fileName = if (relPath.contains('/')) relPath else file.fname.ifBlank { link.filename },
                             size = link.size,
                             platform = DownloadPlatform.PAN115,
-                            headers = downloadHeaders(ck, link)
+                            headers = downloadHeaders(ck, link),
+                            batchId = batchId,
+                            batchTitle = batchTitle
                         )
                         okCount++
                     }
@@ -604,6 +613,7 @@ class Pan115CloudViewModel(
             } catch (e: Exception) {
                 cloudMessage = e.message ?: AppStrings.get(R.string.vc_batch_download_failed)
             } finally {
+                downloadManager.sealBatch(batchId)
                 isOperating = false
                 folderProgress = null
                 downloadCancelRequested = false

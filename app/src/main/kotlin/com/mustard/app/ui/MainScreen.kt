@@ -1759,6 +1759,8 @@ fun MainScreen(
 private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("yunx_link", text))
+    // 告知后台剪贴板监听：这条是 App 自己写的，读到同一文本时跳过，不自己提醒自己
+    com.mustard.app.data.clipboard.ClipboardWatchService.markSelfCopy(text)
 }
 
 /**

@@ -69,4 +69,10 @@
     <string name="ed_hls_total_too_large">Le téléchargement HLS total dépasse la limite</string>
     <string name="ed_hls_too_many_segments">Trop de segments HLS</string>
     <string name="ed_path_out_of_bounds">Le chemin de téléchargement sort du dossier cible</string>
+    <string name="ed_notif_batch_downloading_title">Téléchargement de %1$d fichiers</string>
+    <string name="ed_notif_batch_progress">%1$d sur %2$d terminés · %3$d%% · %4$s / %5$s</string>
+    <string name="ed_notif_batch_progress_unknown">%1$d sur %2$d terminés · %3$s téléchargés</string>
+    <string name="ed_notif_batch_completed">Téléchargement terminé · %1$d fichiers</string>
+    <string name="ed_notif_batch_partial">%1$d réussis · %2$d échoués</string>
+    <string name="ed_notif_batch_result_text">%1$d fichiers</string>
 </resources>
