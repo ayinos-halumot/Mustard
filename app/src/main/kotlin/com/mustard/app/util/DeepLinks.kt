@@ -31,20 +31,25 @@ import android.content.Intent
  */
 object DeepLinks {
 
-    /** 自有协议 scheme：`yunx://resolve?url=<编码后的分享链接>&pwd=<提取码>` */
-    private const val SCHEME_PREFIX = "yunx://"
+    /**
+     * 自有协议 scheme：新协议 `mustard://`，同时保留旧 `yunx://` 兼容。
+     *
+     * 两者格式相同：`mustard://resolve?url=<编码后的分享链接>&pwd=<提取码>`。
+     * 清单里它们共用同一个 activity-alias，所以设置页一个开关同时控制两个协议。
+     */
+    private val SCHEME_PREFIXES = listOf("mustard://", "yunx://")
 
-    /** `yunx://` 里承载真实分享链接的参数名 */
+    /** 自有协议里承载真实分享链接的参数名 */
     private const val PARAM_URL = "url"
 
-    /** `yunx://` 里可选的提取码参数名 */
+    /** 自有协议里可选的提取码参数名 */
     private const val PARAM_PWD = "pwd"
 
     /**
      * 从 intent 的三要素里取出待解析文本；null = 这个 intent 不是「链接唤起 / 分享 / 选中文本解析」。
      *
      * @param action    `Intent.action`
-     * @param data      `Intent.dataString`（ACTION_VIEW：点链接 / yunx:// / magnet:）
+     * @param data      `Intent.dataString`（ACTION_VIEW：点链接 / mustard:// / yunx:// / magnet:）
      * @param extraText 文本类 action 带过来的文本：
      *                  ACTION_SEND 用 `EXTRA_TEXT`，ACTION_PROCESS_TEXT 用 `EXTRA_PROCESS_TEXT`（选中文本）
      */
@@ -56,11 +61,11 @@ object DeepLinks {
         else -> null
     }
 
-    /** ACTION_VIEW 的 data：`yunx://` 要拆出真实链接，其余（https / magnet:）原样返回 */
+    /** ACTION_VIEW 的 data：自有协议要拆出真实链接，其余（https / magnet:）原样返回 */
     private fun viewText(data: String?): String? {
         val raw = data?.trim().orEmpty()
         if (raw.isEmpty()) return null
-        if (!raw.startsWith(SCHEME_PREFIX, ignoreCase = true)) return raw
+        if (SCHEME_PREFIXES.none { raw.startsWith(it, ignoreCase = true) }) return raw
         // 自有协议：url 参数里才是真正的分享链接（URL 编码过）
         val url = queryParam(raw, PARAM_URL)?.let(::urlDecode)?.trim().orEmpty()
         if (url.isEmpty()) return null

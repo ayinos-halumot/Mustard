@@ -20,15 +20,15 @@ import java.security.MessageDigest
  * ]}
  * ```
  *
- * `plugins[].version` 是语义化版本字符串（`大.次.小`）；旧的整数写法仍能读，会被归一成
- * `1.N.0`（见 [PluginVersion]），所以老索引 / 老 `plugin.json` 不需要同时发版。
+ * `plugins[].version` 是语义化版本字符串（`大.次.小` 或 `大.次.小-devN`）；旧的整数写法仍能读，
+ * 会被归一成 `1.N.0`（见 [PluginVersion]），所以老索引 / 老 `plugin.json` 不需要同时发版。
  */
 object PluginRepo {
 
     data class Entry(
         val id: String,
         val name: String,
-        /** 语义化版本 `大.次.小`（已归一，见 [PluginVersion]） */
+        /** 语义化版本 `大.次.小` / `大.次.小-devN`（已归一，见 [PluginVersion]） */
         val version: String,
         val type: String,
         /** 索引里声明的最低宿主版本；**不填 = 不限制**（`>=` 判定见 [PluginHostContract.satisfies]） */
@@ -90,7 +90,11 @@ object PluginRepo {
 
     // ---------------- 拉取与安装 ----------------
 
-    fun fetchIndex(indexUrl: String): Result<List<Entry>> = runCatching {
+    /**
+     * 拉取并解析来源库索引。[includeDev] 默认 false：未明确接受测试版时直接屏蔽 `-devN` 条目，
+     * 这样任何调用方都不会误把测试版当成正式版候选。
+     */
+    fun fetchIndex(indexUrl: String, includeDev: Boolean = false): Result<List<Entry>> = runCatching {
         val text = try {
             httpText(indexUrl)
         } catch (e: Exception) {
@@ -111,7 +115,10 @@ object PluginRepo {
                 desc = o.optString("desc"),
                 icon = o.optString("icon")
             )
-        }.filter { it.id.isNotBlank() && it.url.isNotBlank() }.distinctBy { it.id }
+        }.filter {
+            it.id.isNotBlank() && it.url.isNotBlank() &&
+                (includeDev || !PluginVersion.isDev(it.version))
+        }.distinctBy { it.id }
     }
 
     /**
@@ -190,6 +197,7 @@ object PluginRepo {
      */
     fun checkUpdate(context: Context, pluginId: String): Result<UpdateCheck> = runCatching {
         val installed = PluginStore.get(pluginId) ?: error("插件未安装")
+        val includeDev = PluginDevSettings.isAcceptingDev(context)
         val urls = indexUrls(context)
         if (urls.isEmpty()) error("没有启用的来源库")
 
@@ -198,7 +206,7 @@ object PluginRepo {
         var okCount = 0
         var lastError: Throwable? = null
         urls.forEach { url ->
-            fetchIndex(url).onSuccess { list ->
+            fetchIndex(url, includeDev = includeDev).onSuccess { list ->
                 okCount++
                 val hit = list.firstOrNull { it.id == pluginId } ?: return@onSuccess
                 if (best == null || PluginVersion.isNewer(hit.version, best!!.version)) {
@@ -251,6 +259,7 @@ object PluginRepo {
         val installed = PluginStore.all().filter { onlyIds == null || it.id in onlyIds }
         if (installed.isEmpty()) return@runCatching BulkCheck(emptyMap(), 0, 0)
 
+        val includeDev = PluginDevSettings.isAcceptingDev(context)
         val urls = if (onlySource.isNullOrBlank()) indexUrls(context) else listOf(onlySource)
         if (urls.isEmpty()) error("没有启用的来源库")
 
@@ -260,7 +269,7 @@ object PluginRepo {
         var okCount = 0
         var lastError: Throwable? = null
         urls.distinct().forEach { url ->
-            fetchIndex(url).onSuccess { list ->
+            fetchIndex(url, includeDev = includeDev).onSuccess { list ->
                 okCount++
                 list.forEach { e ->
                     val cur = index[e.id]

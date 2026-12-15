@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mustard.app.plugin.PluginCallLog
+import com.mustard.app.plugin.PluginDevSettings
 import com.mustard.app.plugin.PluginHostContract
 import com.mustard.app.plugin.PluginManifest
 import com.mustard.app.plugin.PluginRepo
@@ -133,6 +134,9 @@ class PluginManagerActivity : ComponentActivity() {
 
 private enum class Route { MAIN, SOURCES }
 
+/** 从文件选中、等待用户确认安装的测试版插件；[bytes] 保留原包，确认后直接安装而无需重新选文件 */
+private data class PendingDevInstall(val manifest: PluginManifest, val bytes: ByteArray)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
@@ -154,6 +158,7 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
     var showAdd by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf<PluginSource?>(null) }
     var confirmUninstall by remember { mutableStateOf<PluginManifest?>(null) }
+    var pendingDevInstall by remember { mutableStateOf<PendingDevInstall?>(null) }
     var sheetTarget by remember { mutableStateOf<PluginSource?>(null) }
     // 正在编辑设置项的插件（null = 关闭）
     var settingsTarget by remember { mutableStateOf<PluginManifest?>(null) }
@@ -312,8 +317,9 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
 
     fun loadSource(url: String, silent: Boolean = false) {
         detailLoading = true
+        val includeDev = PluginDevSettings.isAcceptingDev(context)
         scope.launch {
-            val result = withContext(Dispatchers.IO) { PluginRepo.fetchIndex(url) }
+            val result = withContext(Dispatchers.IO) { PluginRepo.fetchIndex(url, includeDev = includeDev) }
             detailLoading = false
             result.onSuccess { list ->
                 entries = list
@@ -330,6 +336,18 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
         loadSource(url)
     }
 
+    /** 把已选中的 .mustard 字节交给 PluginStore 安装；测试版确认后也走这里 */
+    fun installBytes(bytes: ByteArray) {
+        scope.launch {
+            busy = true
+            val r = withContext(Dispatchers.IO) { PluginStore.install(bytes) }
+            busy = false
+            r.onSuccess { toast("已安装：${it.name} v${it.version}") }
+                .onFailure { toast("安装失败：${it.message}") }
+            refreshInstalled()
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -342,11 +360,23 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                 toast("读取文件失败")
                 return@launch
             }
-            val r = withContext(Dispatchers.IO) { PluginStore.install(bytes) }
+            // 先只读清单判版本；解析不出来就停止，避免未知包绕过测试版确认
+            val inspected = withContext(Dispatchers.IO) { PluginStore.inspect(bytes) }
+            val manifest = inspected.getOrNull()
+            if (manifest == null) {
+                busy = false
+                toast("安装失败：${inspected.exceptionOrNull()?.message ?: "读取插件清单失败"}")
+                return@launch
+            }
+            if (PluginVersion.isDev(manifest.version) &&
+                !PluginDevSettings.isAcceptingDev(context)
+            ) {
+                busy = false
+                pendingDevInstall = PendingDevInstall(manifest, bytes)
+                return@launch
+            }
             busy = false
-            r.onSuccess { toast("已安装：${it.name} v${it.version}") }
-                .onFailure { toast("安装失败：${it.message}") }
-            refreshInstalled()
+            installBytes(bytes)
         }
     }
 
@@ -375,8 +405,11 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                         IconButton(onClick = {
                             scope.launch {
                                 var n = 0
+                                val includeDev = PluginDevSettings.isAcceptingDev(context)
                                 sources.filter { it.enabled }.forEach { s ->
-                                    val r = withContext(Dispatchers.IO) { PluginRepo.fetchIndex(s.url) }
+                                    val r = withContext(Dispatchers.IO) {
+                                        PluginRepo.fetchIndex(s.url, includeDev = includeDev)
+                                    }
                                     r.onSuccess {
                                         PluginSources.touch(context, s.url, it.size)
                                         n++
@@ -516,6 +549,27 @@ fun PluginManagerScreen(onClose: () -> Unit, embedded: Boolean = false) {
                 }) { Text("卸载") }
             },
             dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("取消") } }
+        )
+    }
+
+    // ---- 从文件安装测试版前的确认（仅在开关关闭时弹出；确认按钮用 error 红色） ----
+    pendingDevInstall?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { pendingDevInstall = null },
+            title = { Text("安装内测版插件") },
+            text = { Text("是否安装内测版插件？可能会有未知风险") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val bytes = pending.bytes
+                    pendingDevInstall = null
+                    installBytes(bytes)
+                }) {
+                    Text("确认安装", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDevInstall = null }) { Text("取消") }
+            }
         )
     }
 
@@ -1244,6 +1298,9 @@ private fun SourceDetail(
     installedVersion: Map<String, String>,
     onInstall: (PluginRepo.Entry) -> Unit
 ) {
+    val context = LocalContext.current
+    val acceptDev = PluginDevSettings.isAcceptingDev(context)
+    val shown = if (acceptDev) entries else entries.filterNot { PluginVersion.isDev(it.version) }
     Column(Modifier.fillMaxSize()) {
         if (loading) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1252,11 +1309,11 @@ private fun SourceDetail(
                 Text("读取中…", style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (!loading && entries.isEmpty()) {
+        if (!loading && shown.isEmpty()) {
             Text("这个来源库里还没有插件。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(entries, key = { it.id }) { e ->
+            items(shown, key = { it.id }) { e ->
                 val installed = installedVersion[e.id]
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),

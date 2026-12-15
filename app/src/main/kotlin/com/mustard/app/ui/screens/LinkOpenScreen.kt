@@ -52,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mustard.app.R
 import com.mustard.app.data.prefs.LinkOpenTarget
 import com.mustard.app.data.prefs.SettingsRepository
@@ -76,24 +80,37 @@ import com.mustard.app.util.AppStrings
 import com.mustard.app.util.LinkOpener
 
 /**
- * 「链接唤起」（深链接注册项）设置页。
+ * 「分享链接一键唤起」设置页。
  *
- * 每行对应清单里一个 activity-alias：关掉就是把那个 alias 置为 DISABLED，
- * 系统随即不再把那种链接派给云析（详见 [LinkOpenTarget] / [LinkOpener]）。
- *
- * ★ 页面只是开关的「用户意愿」，真正生效的组件状态由 [LinkOpener.apply] 立刻同步 —— 不写回就不会生效，
- *   所以这里每次切换都同时做三件事：改本地状态、写 prefs、同步组件。
+ * 列表不是写死的：每次页面恢复都重新读 [LinkOpenTarget.all]（已安装插件 + 构建时生成的
+ * `assets/link_filters.json`），因此插件安装、卸载或后台状态变化后，开关会跟着增删。
+ * 插件项对应清单里构建时生成的 activity-alias；没有生成 alias 的第三方插件仍显示一行，
+ * 但开关置灰，说明它只能走分享 / 剪贴板 / 应用内。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LinkOpenScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val settingsRepo = remember { SettingsRepository(context) }
-    // 进页面读一次：之后以本地状态为准（写回 prefs + 同步组件）
-    var states by remember {
-        mutableStateOf(LinkOpenTarget.entries.associateWith { settingsRepo.linkOpen(it) })
+    var targets by remember { mutableStateOf(LinkOpenTarget.all(context)) }
+    var states by remember { mutableStateOf(targets.associateWith { settingsRepo.linkOpen(it) }) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                // 插件可能在别的页面刚装/刚卸：先按最新安装集合对齐组件，再重建列表。
+                LinkOpener.syncAll(context)
+                val fresh = LinkOpenTarget.all(context)
+                targets = fresh
+                states = fresh.associateWith { settingsRepo.linkOpen(it) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val enabledCount = states.count { it.value }
+
+    val enabledCount = targets.count { it.alias != null && states[it] == true }
 
     BackHandler { onBack() }
 
@@ -101,10 +118,18 @@ fun LinkOpenScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.vm_link_open_title), style = MaterialTheme.typography.titleLarge) },
+                title = {
+                    Text(
+                        stringResource(R.string.link_open_v2_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.vm_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.vm_back)
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -128,25 +153,24 @@ fun LinkOpenScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = stringResource(R.string.vm_link_open_intro),
+                        text = stringResource(R.string.link_open_v2_intro),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    // 说清楚「已验证的链接为什么永远是 0」：验证要在对方服务器放校验文件，第三方 App 做不到
                     Text(
-                        text = stringResource(R.string.vm_link_open_verified_zero),
+                        text = stringResource(R.string.link_open_v2_dynamic_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = stringResource(R.string.vm_link_open_manual_associate),
+                        text = stringResource(R.string.link_open_v2_third_party_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = stringResource(R.string.vm_link_open_disable_hint),
+                        text = stringResource(R.string.link_open_v2_disable_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -177,10 +201,13 @@ fun LinkOpenScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = stringResource(R.string.vm_link_open_open_settings), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = stringResource(R.string.link_open_v2_open_settings),
+                            style = MaterialTheme.typography.titleMedium
+                        )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = stringResource(R.string.vm_link_open_settings_desc),
+                            text = stringResource(R.string.link_open_v2_settings_desc),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -200,22 +227,23 @@ fun LinkOpenScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 text = stringResource(
                     R.string.vm_link_open_enabled_count,
                     enabledCount,
-                    LinkOpenTarget.entries.size
+                    targets.size
                 ),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            LinkOpenTarget.entries.forEachIndexed { index, target ->
+            targets.forEachIndexed { index, target ->
                 if (index > 0) Spacer(modifier = Modifier.height(ListGroupGap))
                 LinkOpenRow(
                     target = target,
-                    checked = states[target] == true,
+                    checked = target.alias != null && states[target] == true,
+                    switchEnabled = target.alias != null,
                     shape = listGroupShape(
                         when (index) {
                             0 -> ListGroupPos.FIRST
-                            LinkOpenTarget.entries.lastIndex -> ListGroupPos.LAST
+                            targets.lastIndex -> ListGroupPos.LAST
                             else -> ListGroupPos.MIDDLE
                         }
                     ),
@@ -223,17 +251,16 @@ fun LinkOpenScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         states = states + (target to on)
                         settingsRepo.setLinkOpen(target, on)
                         LinkOpener.apply(context, target, on)
+                        val label = if (target.labelRes != 0) {
+                            AppStrings.get(target.labelRes)
+                        } else {
+                            target.pluginName.ifBlank { target.id }
+                        }
                         SnackbarController.show(
                             if (on) {
-                                AppStrings.get(
-                                    R.string.vm_link_open_enabled_toast,
-                                    AppStrings.get(target.labelRes)
-                                )
+                                AppStrings.get(R.string.vm_link_open_enabled_toast, label)
                             } else {
-                                AppStrings.get(
-                                    R.string.vm_link_open_disabled_toast,
-                                    AppStrings.get(target.labelRes)
-                                )
+                                AppStrings.get(R.string.vm_link_open_disabled_toast, label)
                             }
                         )
                     }
@@ -248,6 +275,7 @@ fun LinkOpenScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 private fun LinkOpenRow(
     target: LinkOpenTarget,
     checked: Boolean,
+    switchEnabled: Boolean,
     shape: Shape,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -261,6 +289,7 @@ private fun LinkOpenRow(
             .clip(shape)
             .toggleable(
                 value = checked,
+                enabled = switchEnabled,
                 role = Role.Switch,
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true),
@@ -279,28 +308,39 @@ private fun LinkOpenRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(target.labelRes),
+                    text = if (target.labelRes != 0) {
+                        stringResource(target.labelRes)
+                    } else {
+                        target.pluginName.ifBlank { target.id }
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (target.sampleRes != 0) stringResource(target.sampleRes) else target.sample,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val detail = when {
+                    target.alias == null -> stringResource(R.string.link_open_v2_plugin_not_in_manifest)
+                    target.sampleRes != 0 -> stringResource(target.sampleRes)
+                    else -> target.sample
+                }
+                if (detail.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             // onCheckedChange = null：点击交给整行处理，避免行与开关各响应一次
-            Switch(checked = checked, onCheckedChange = null)
+            Switch(checked = checked, onCheckedChange = null, enabled = switchEnabled)
         }
     }
 }
 
 /**
- * 打开系统的「默认打开 / 打开支持的链接」页 —— 用户在那里把网盘域名手动关联给云析。
+ * 打开系统的「默认打开 / 打开支持的链接」页 —— 用户在那里把分享链接域名手动关联给芥子。
  *
- * 这是免选择器直开的**唯一**落地方式：域名验证要求每个网盘域名自己托管 assetlinks.json，
+ * 这是免选择器直开的**唯一**落地方式：域名验证要求每个域名自己托管 assetlinks.json，
  * 第三方 App 做不到（官方文档「在您的应用中打开您的应用无法验证的网域」一节给的就是手动关联）。
  * `ACTION_APP_OPEN_BY_DEFAULT_SETTINGS` 是 API 31+，低版本没有这个页面，退到应用详情页。
  */

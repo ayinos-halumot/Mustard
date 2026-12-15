@@ -26,6 +26,7 @@ import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +34,24 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+
+/** 应用日志页展示的级别（与磁盘上的 INFO / WARN / ERROR 一一对应）。 */
+enum class AppLogLevel { INFO, WARN, ERROR }
+
+/**
+ * 从磁盘解析出来的一条应用日志。
+ * [timestamp] 是完整本地时间 `yyyy-MM-dd HH:mm:ss.SSS`，[time] 是界面展示的 `HH:mm:ss.SSS`。
+ */
+data class AppLogEntry(
+    val id: String,
+    val timestamp: String,
+    val level: AppLogLevel,
+    val module: String,
+    val message: String
+) {
+    val time: String get() = timestamp.substringAfter(' ', timestamp)
+    val plainText: String get() = "$timestamp | ${level.name} | $module | $message"
+}
 
 /**
  * 诊断日志（设置 → 关于云析 → 长按 → 开发调试 → 诊断模式）。
@@ -62,6 +81,19 @@ object DiagnosticLog {
     private const val TAG = "YunX-Diag"
     private const val DIR_NAME = "diagnostic_logs"
 
+    /** 应用日志页默认最多展示的最近条数（按时间倒序，跨模块合并）。 */
+    const val RECENT_ENTRY_LIMIT = 2000
+
+    /** 单次读取请求的硬上限，避免界面误传超大值占内存。 */
+    private const val MAX_READ_ENTRIES = 5000
+
+    /** 每个日志文件最多从尾部读取这么多字节；大文件不回读文件头。 */
+    private const val TAIL_BYTES_PER_FILE = 256 * 1024
+
+    private const val SUMMARY_LIMIT = 600
+    private const val BODY_SUMMARY_LIMIT = 1500
+    private val TIMESTAMP_REGEX = Regex("""\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}""")
+
     /** 单文件上限 2MB */
     private const val MAX_FILE_BYTES = 2L * 1024 * 1024
 
@@ -89,16 +121,26 @@ object DiagnosticLog {
         val module: String,
         val time: Long,
         val level: String,
-        val line: String
+        val line: String,
+        val epoch: Long
     )
 
     @Volatile
     private var enabled = false
 
+    /** 是否写 HTTP 请求日志（`network()` 入口）；默认开，保持原行为。 */
+    @Volatile
+    private var recordAllNetworkRequests = true
+
+    /** 是否取消写入时的摘要长度截断；默认关。 */
+    @Volatile
+    private var disableLengthLimit = false
+
     @Volatile
     private var dir: File? = null
 
     private val queue = LinkedBlockingQueue<Entry>(QUEUE_CAPACITY)
+    private val epoch = AtomicLong(0)
     private val dropped = AtomicLong(0)
     private val written = AtomicLong(0)
     private val windowStart = AtomicLong(0)
@@ -117,7 +159,10 @@ object DiagnosticLog {
     /** 冷启动装配（`YunXApp.onCreate` 调）：读开关、定目录，开着就把写线程拉起来 */
     fun install(context: Context) {
         dir = resolveDir(context)
-        enabled = SettingsRepository(context).diagnosticMode
+        val settings = SettingsRepository(context)
+        enabled = settings.diagnosticMode
+        recordAllNetworkRequests = settings.recordAllNetworkRequests
+        disableLengthLimit = settings.disableLogLengthLimit
         if (enabled) {
             startWorker()
             event(OPERATION, "diagnostic_session_start", "诊断日志已启用 dir=${dir?.absolutePath}")
@@ -126,6 +171,20 @@ object DiagnosticLog {
     }
 
     fun isEnabled(): Boolean = enabled
+
+    /** 应用日志页「记录所有网络请求」开关；运行态立即生效，持久化由设置页写入 [SettingsRepository]。 */
+    fun setRecordAllNetworkRequests(value: Boolean) {
+        recordAllNetworkRequests = value
+    }
+
+    fun isRecordAllNetworkRequests(): Boolean = recordAllNetworkRequests
+
+    /** 应用日志页「禁用长度限制」开关；运行态立即生效，持久化由设置页写入 [SettingsRepository]。 */
+    fun setDisableLengthLimit(value: Boolean) {
+        disableLengthLimit = value
+    }
+
+    fun isDisableLengthLimit(): Boolean = disableLengthLimit
 
     /**
      * 开关（设置页调用）。开启后**动态生效**（下一行日志就写文件）；
@@ -186,8 +245,11 @@ object DiagnosticLog {
         if (costMs != null) sb.append(" | cost=").append(costMs).append("ms")
         if (size != null) sb.append(" | size=").append(size)
         if (code != null) sb.append(" | code=").append(code)
-        if (!summary.isNullOrBlank()) sb.append(" | ").append(summary.replace('\n', ' ').take(600))
-        queue.offer(Entry(module, System.currentTimeMillis(), level, sb.toString()))
+        if (!summary.isNullOrBlank()) {
+            val singleLine = summary.replace('\n', ' ')
+            sb.append(" | ").append(if (disableLengthLimit) singleLine else singleLine.take(SUMMARY_LIMIT))
+        }
+        queue.offer(Entry(module, System.currentTimeMillis(), level, sb.toString(), epoch.get()))
     }
 
     /** 简写：INFO 级、无附加字段 */
@@ -245,6 +307,7 @@ object DiagnosticLog {
         responseBody: String? = null,
         error: String? = null
     ) {
+        if (!enabled || !recordAllNetworkRequests) return
         log(
             NETWORK,
             if (error != null) "http_error" else "http",
@@ -296,6 +359,86 @@ object DiagnosticLog {
         out
     }.onFailure { Log.w(TAG, "打包诊断日志失败：${it.message}", it) }.getOrNull()
 
+    /**
+     * 读取最近的诊断日志：每个 `.log` 文件只读尾部（最多 [TAIL_BYTES_PER_FILE] 字节），
+     * 跨模块/历史轮转文件合并后按完整本地时间倒序取前 [maxEntries] 条。
+     * 读取前先 flush，保证刚写的条目可见；解析不了的行直接跳过，不因半行/损坏行崩溃。
+     */
+    fun readRecent(context: Context, maxEntries: Int = RECENT_ENTRY_LIMIT): List<AppLogEntry> {
+        val limit = maxEntries.coerceIn(1, MAX_READ_ENTRIES)
+        runCatching { flush(300) }
+        val target = dirOf(context)
+        val files = target.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".log") }
+            ?.sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
+            .orEmpty()
+        if (files.isEmpty()) return emptyList()
+
+        val collected = ArrayList<AppLogEntry>()
+        for (file in files) {
+            val lines = readTailLines(file, TAIL_BYTES_PER_FILE)
+            // 文件按追加顺序写，倒着遍历即该文件内最新在前；最后稳定排序保留同毫秒条目的新→旧顺序。
+            for (index in lines.indices.reversed()) {
+                val raw = lines[index]
+                val parsed = parseLogLine(raw, "${file.name}:$index:${raw.hashCode()}") ?: continue
+                collected += parsed
+            }
+        }
+        return collected.sortedByDescending { it.timestamp }.take(limit)
+    }
+
+    /**
+     * 清空全部应用日志文件并刷新写入状态。递增 epoch 丢弃清空前已入队的旧条目，
+     * 关闭现有 writer 后删除 `.log` 文件；诊断模式保持原状态，之后新产生的日志仍会正常写入。
+     */
+    fun clear(context: Context): Boolean {
+        synchronized(lock) {
+            epoch.incrementAndGet()
+            queue.clear()
+            writers.values.forEach { runCatching { it.close() } }
+            writers.clear()
+            sizes.clear()
+            val target = dirOf(context)
+            val listed = target.listFiles() ?: return !target.exists()
+            var ok = true
+            listed.forEach { file ->
+                if (file.isFile && file.name.endsWith(".log")) {
+                    val deleted = runCatching { file.delete() }.getOrDefault(false)
+                    if (!deleted && file.exists()) ok = false
+                }
+            }
+            return ok
+        }
+    }
+
+    /**
+     * 解析单行日志：`yyyy-MM-dd HH:mm:ss.SSS | LEVEL | module | pid=123 | message`。
+     * 用 limit=5 保留 message 中原有的 ` | `；时间戳/级别/pid 前缀不符合格式的行返回 null。
+     */
+    internal fun parseLogLine(rawLine: String, id: String = rawLine.hashCode().toString()): AppLogEntry? {
+        val parts = rawLine.split(" | ", limit = 5)
+        if (parts.size < 4) return null
+        val timestamp = parts[0]
+        if (!TIMESTAMP_REGEX.matches(timestamp)) return null
+        val level = when (parts[1]) {
+            LEVEL_INFO -> AppLogLevel.INFO
+            LEVEL_WARN -> AppLogLevel.WARN
+            LEVEL_ERROR -> AppLogLevel.ERROR
+            else -> return null
+        }
+        val module = parts[2].trim()
+        if (module.isEmpty()) return null
+        if (!parts[3].startsWith("pid=")) return null
+        val message = if (parts.size >= 5) parts[4] else ""
+        return AppLogEntry(
+            id = id,
+            timestamp = timestamp,
+            level = level,
+            module = module,
+            message = message
+        )
+    }
+
     // ---------- 内部实现 ----------
 
     private fun resolveDir(context: Context): File {
@@ -328,7 +471,13 @@ object DiagnosticLog {
         val total = dropped.get()
         if (total > 0 && now - last > 5000L && lastDropReport.compareAndSet(last, now)) {
             queue.offer(
-                Entry(OPERATION, now, LEVEL_WARN, "event=diagnostic_rate_limited | 限流丢弃累计=$total 条（>${MAX_LINES_PER_SECOND}/秒）")
+                Entry(
+                    OPERATION,
+                    now,
+                    LEVEL_WARN,
+                    "event=diagnostic_rate_limited | 限流丢弃累计=$total 条（>${MAX_LINES_PER_SECOND}/秒）",
+                    epoch.get()
+                )
             )
         }
     }
@@ -366,6 +515,8 @@ object DiagnosticLog {
         if (!target.isDirectory && !target.mkdirs()) return
         val line = "${formatTime(entry.time)} | ${entry.level} | ${entry.module} | pid=${android.os.Process.myPid()} | ${entry.line}"
         synchronized(lock) {
+            // 清空日志会推进 epoch：清空前已出队但还没落盘的旧条目直接丢弃，避免清空后又冒出来。
+            if (entry.epoch != epoch.get()) return
             val current = File(target, "${entry.module}.log")
             // 全部按 Long 计算：sizes 是 Long 表，混进 Int 会直接编译不过
             val writtenBytes: Long = sizes[entry.module] ?: current.length()
@@ -409,5 +560,43 @@ object DiagnosticLog {
 
     private fun formatTime(time: Long): String = synchronized(timeFormatLock) { timeFormat.format(Date(time)) }
 
-    private fun oneLine(text: String): String = text.replace('\n', ' ').replace('\r', ' ').take(1500)
+    /** 读文件尾部并丢弃开头可能被截断的半行；若尾部整个落在一条超长行里则回退读完该文件。 */
+    private fun readTailLines(file: File, tailBytes: Int): List<String> = runCatching {
+        RandomAccessFile(file, "r").use { raf ->
+            val length = raf.length()
+            if (length <= 0L) {
+                emptyList()
+            } else {
+                var start = maxOf(0L, length - tailBytes.toLong())
+                var bytes = readRange(raf, start, length)
+                var firstBreak = bytes.indexOf('\n'.code.toByte())
+                while (start > 0L && (firstBreak < 0 || firstBreak == bytes.lastIndex)) {
+                    start = 0L
+                    bytes = readRange(raf, start, length)
+                    firstBreak = bytes.indexOf('\n'.code.toByte())
+                }
+                val dataStart = if (start > 0L && firstBreak >= 0) firstBreak + 1 else 0
+                if (dataStart >= bytes.size) {
+                    emptyList()
+                } else {
+                    String(bytes, dataStart, bytes.size - dataStart, Charsets.UTF_8)
+                        .split('\n')
+                        .map { it.trimEnd('\r') }
+                        .filter { it.isNotBlank() }
+                }
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun readRange(raf: RandomAccessFile, start: Long, endExclusive: Long): ByteArray {
+        val bytes = ByteArray((endExclusive - start).toInt())
+        raf.seek(start)
+        raf.readFully(bytes)
+        return bytes
+    }
+
+    private fun oneLine(text: String): String {
+        val singleLine = text.replace('\n', ' ').replace('\r', ' ')
+        return if (disableLengthLimit) singleLine else singleLine.take(BODY_SUMMARY_LIMIT)
+    }
 }

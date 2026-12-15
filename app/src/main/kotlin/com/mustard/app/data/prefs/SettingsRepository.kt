@@ -56,10 +56,21 @@ class SettingsRepository(context: Context) {
         get() = downloadThreadsFor(DownloadPlatform.GENERIC)
         set(value) = setDownloadThreads(DownloadPlatform.GENERIC, value)
 
-    /** 获取指定平台的下载线程数；迅雷固定 8，其余默认 32、上限 512 */
+    /**
+     * 获取指定平台的下载线程数；迅雷固定 8（只读），其余上限 512。
+     *
+     * 平台单独保存过（`download_threads_<platform>`）就优先用；没保存过（含未知平台）沿用
+     * 「默认（其他）」对应的 `download_threads`，初始值同样是 32。
+     */
     fun downloadThreadsFor(platform: String): Int {
         if (platform == DownloadPlatform.XUNLEI) return XUNLEI_DOWNLOAD_THREADS
-        return prefs.getInt(prefsKey(platform), DEFAULT_DOWNLOAD_THREADS)
+        val platformKey = prefsKey(platform)
+        val key = if (platformKey != "download_threads" && prefs.contains(platformKey)) {
+            platformKey
+        } else {
+            "download_threads"
+        }
+        return prefs.getInt(key, DEFAULT_DOWNLOAD_THREADS)
             .coerceIn(1, MAX_DOWNLOAD_THREADS)
     }
 
@@ -231,6 +242,26 @@ class SettingsRepository(context: Context) {
         get() = prefs.getBoolean("diagnostic_mode", false)
         set(value) {
             prefs.edit().putBoolean("diagnostic_mode", value).apply()
+        }
+
+    /**
+     * 应用日志页的「记录所有网络请求」：默认开，保持诊断模式原有行为。
+     * 控制 `DiagnosticLog.network()` 是否写 HTTP 请求日志；诊断模式关闭时所有应用日志仍不写。
+     */
+    var recordAllNetworkRequests: Boolean
+        get() = prefs.getBoolean("record_all_network_requests", true)
+        set(value) {
+            prefs.edit().putBoolean("record_all_network_requests", value).apply()
+        }
+
+    /**
+     * 应用日志页的「禁用长度限制」：默认关。开启后写入诊断日志时不再对摘要做 600/1500 字符截断。
+     * 只影响日志文本，不改变文件轮转上限或网络请求本身的处理。
+     */
+    var disableLogLengthLimit: Boolean
+        get() = prefs.getBoolean("disable_log_length_limit", false)
+        set(value) {
+            prefs.edit().putBoolean("disable_log_length_limit", value).apply()
         }
 
     /**

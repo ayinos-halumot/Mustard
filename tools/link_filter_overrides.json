@@ -1,0 +1,521 @@
+{
+  "schemaVersion": 1,
+  "description": "plugin.json.match 无法安全转换成 Android 域名/字面量路径前缀时，由这里按插件 id 手工给出完整规则；只要存在覆盖项，该插件就采用这里的规则，不再合并自动结果。",
+  "overrides": {
+    "acfun": {
+      "reason": "主机可选单级子域；路径以内容规则 ac=/ac 结尾，Android pathPrefix 无法表达后缀条件，按站点域名接管，具体链接仍由插件 match 校验。",
+      "rules": [
+        {
+          "hosts": [
+            "acfun.cn",
+            "*.acfun.cn"
+          ],
+          "pathPrefixes": [
+            "/"
+          ]
+        }
+      ]
+    },
+    "bilibili": {
+      "reason": "前三条可由自动解析覆盖；第四条 opus 正则把点号双重转义（\\\\.），自动解析会跳过。这里显式合并 video/opus 与两条短链域名。",
+      "rules": [
+        {
+          "hosts": [
+            "b23.tv",
+            "bili2233.cn"
+          ],
+          "pathPrefixes": [
+            "/"
+          ]
+        },
+        {
+          "hosts": [
+            "bilibili.com",
+            "m.bilibili.com",
+            "www.bilibili.com"
+          ],
+          "pathPrefixes": [
+            "/video/",
+            "/opus/"
+          ]
+        }
+      ]
+    },
+    "c139": {
+      "reason": "第二条 match（/\\*[^\\s]{1,64}:/）不是域名 URL 正则；保留 shareweb 入口。",
+      "rules": [
+        {
+          "hosts": [
+            "yun.139.com"
+          ],
+          "pathPrefixes": [
+            "/shareweb/"
+          ]
+        }
+      ]
+    },
+    "douyin": {
+      "reason": "路径含字符类、数字量词和 query 条件，无法转成字面量 pathPrefix；覆盖短链、video/note、share 与 jingxuan 的稳定入口，modal_id query 链接不在此轮系统直开范围。",
+      "rules": [
+        {
+          "hosts": [
+            "jx.douyin.com",
+            "v.douyin.com"
+          ],
+          "pathPrefixes": [
+            "/"
+          ]
+        },
+        {
+          "hosts": [
+            "douyin.com",
+            "www.douyin.com"
+          ],
+          "pathPrefixes": [
+            "/video/",
+            "/note/"
+          ]
+        },
+        {
+          "hosts": [
+            "iesdouyin.com",
+            "m.douyin.com",
+            "www.iesdouyin.com"
+          ],
+          "pathPrefixes": [
+            "/share/"
+          ]
+        },
+        {
+          "hosts": [
+            "jingxuan.douyin.com"
+          ],
+          "pathPrefixes": [
+            "/m/"
+          ]
+        }
+      ]
+    },
+    "ilanzou": {
+      "reason": "match 没有协议与起始锚点，自动解析只处理 ^https?:// 形态。",
+      "rules": [
+        {
+          "hosts": [
+            "ilanzou.com",
+            "*.ilanzou.com",
+            "ilanzou.net",
+            "*.ilanzou.net",
+            "ilanzou.org",
+            "*.ilanzou.org",
+            "ilanzou.cn",
+            "*.ilanzou.cn"
+          ],
+          "pathPrefixes": [
+            "/s/"
+          ]
+        }
+      ]
+    },
+    "instagram": {
+      "reason": "match 含可选语言前缀和内容类型并列，pathPrefix 无法表达可选语言段；覆盖常见 p/reel/reels/tv 与 instagr.am 短域，带语言前缀的链接不在此轮系统直开范围。",
+      "rules": [
+        {
+          "hosts": [
+            "instagram.com",
+            "www.instagram.com"
+          ],
+          "pathPrefixes": [
+            "/p/",
+            "/reel/",
+            "/reels/",
+            "/tv/"
+          ]
+        },
+        {
+          "hosts": [
+            "instagr.am",
+            "www.instagr.am"
+          ],
+          "pathPrefixes": [
+            "/p/",
+            "/reel/",
+            "/tv/"
+          ]
+        }
+      ]
+    },
+    "kuaishou": {
+      "reason": "短链 ID 字符类与多个路径并列无法用 pathPrefix 表达；覆盖短链、主站与 chenzhongtech 的稳定路径入口。",
+      "rules": [
+        {
+          "hosts": [
+            "v.kuaishou.com"
+          ],
+          "pathPrefixes": [
+            "/"
+          ]
+        },
+        {
+          "hosts": [
+            "kuaishou.com",
+            "www.kuaishou.com"
+          ],
+          "pathPrefixes": [
+            "/short-video/",
+            "/fw/photo/",
+            "/fw/long-video/",
+            "/f/"
+          ]
+        },
+        {
+          "hosts": [
+            "chenzhongtech.com",
+            "v.m.chenzhongtech.com"
+          ],
+          "pathPrefixes": [
+            "/fw/photo/",
+            "/fw/long-video/"
+          ]
+        }
+      ]
+    },
+    "lanzou": {
+      "reason": "match 没有协议与起始锚点，且域名族由字符类生成 31 个二级标签 × 4 个 TLD；手工枚举全部裸域与子域通配。",
+      "rules": [
+        {
+          "hosts": [
+            "*.lansou.cn",
+            "*.lansou.com",
+            "*.lansou.net",
+            "*.lansou.org",
+            "*.lansox.cn",
+            "*.lansox.com",
+            "*.lansox.net",
+            "*.lansox.org",
+            "*.lanzn.cn",
+            "*.lanzn.com",
+            "*.lanzn.net",
+            "*.lanzn.org",
+            "*.lanzou.cn",
+            "*.lanzou.com",
+            "*.lanzou.net",
+            "*.lanzou.org",
+            "*.lanzoua.cn",
+            "*.lanzoua.com",
+            "*.lanzoua.net",
+            "*.lanzoua.org",
+            "*.lanzoub.cn",
+            "*.lanzoub.com",
+            "*.lanzoub.net",
+            "*.lanzoub.org",
+            "*.lanzouc.cn",
+            "*.lanzouc.com",
+            "*.lanzouc.net",
+            "*.lanzouc.org",
+            "*.lanzoud.cn",
+            "*.lanzoud.com",
+            "*.lanzoud.net",
+            "*.lanzoud.org",
+            "*.lanzoue.cn",
+            "*.lanzoue.com",
+            "*.lanzoue.net",
+            "*.lanzoue.org",
+            "*.lanzouf.cn",
+            "*.lanzouf.com",
+            "*.lanzouf.net",
+            "*.lanzouf.org",
+            "*.lanzoug.cn",
+            "*.lanzoug.com",
+            "*.lanzoug.net",
+            "*.lanzoug.org",
+            "*.lanzouh.cn",
+            "*.lanzouh.com",
+            "*.lanzouh.net",
+            "*.lanzouh.org",
+            "*.lanzoui.cn",
+            "*.lanzoui.com",
+            "*.lanzoui.net",
+            "*.lanzoui.org",
+            "*.lanzouj.cn",
+            "*.lanzouj.com",
+            "*.lanzouj.net",
+            "*.lanzouj.org",
+            "*.lanzouk.cn",
+            "*.lanzouk.com",
+            "*.lanzouk.net",
+            "*.lanzouk.org",
+            "*.lanzoul.cn",
+            "*.lanzoul.com",
+            "*.lanzoul.net",
+            "*.lanzoul.org",
+            "*.lanzoum.cn",
+            "*.lanzoum.com",
+            "*.lanzoum.net",
+            "*.lanzoum.org",
+            "*.lanzoun.cn",
+            "*.lanzoun.com",
+            "*.lanzoun.net",
+            "*.lanzoun.org",
+            "*.lanzouo.cn",
+            "*.lanzouo.com",
+            "*.lanzouo.net",
+            "*.lanzouo.org",
+            "*.lanzoup.cn",
+            "*.lanzoup.com",
+            "*.lanzoup.net",
+            "*.lanzoup.org",
+            "*.lanzouq.cn",
+            "*.lanzouq.com",
+            "*.lanzouq.net",
+            "*.lanzouq.org",
+            "*.lanzour.cn",
+            "*.lanzour.com",
+            "*.lanzour.net",
+            "*.lanzour.org",
+            "*.lanzous.cn",
+            "*.lanzous.com",
+            "*.lanzous.net",
+            "*.lanzous.org",
+            "*.lanzout.cn",
+            "*.lanzout.com",
+            "*.lanzout.net",
+            "*.lanzout.org",
+            "*.lanzouu.cn",
+            "*.lanzouu.com",
+            "*.lanzouu.net",
+            "*.lanzouu.org",
+            "*.lanzouv.cn",
+            "*.lanzouv.com",
+            "*.lanzouv.net",
+            "*.lanzouv.org",
+            "*.lanzouw.cn",
+            "*.lanzouw.com",
+            "*.lanzouw.net",
+            "*.lanzouw.org",
+            "*.lanzoux.cn",
+            "*.lanzoux.com",
+            "*.lanzoux.net",
+            "*.lanzoux.org",
+            "*.lanzouy.cn",
+            "*.lanzouy.com",
+            "*.lanzouy.net",
+            "*.lanzouy.org",
+            "*.lanzouz.cn",
+            "*.lanzouz.com",
+            "*.lanzouz.net",
+            "*.lanzouz.org",
+            "*.lanzox.cn",
+            "*.lanzox.com",
+            "*.lanzox.net",
+            "*.lanzox.org",
+            "lansou.cn",
+            "lansou.com",
+            "lansou.net",
+            "lansou.org",
+            "lansox.cn",
+            "lansox.com",
+            "lansox.net",
+            "lansox.org",
+            "lanzn.cn",
+            "lanzn.com",
+            "lanzn.net",
+            "lanzn.org",
+            "lanzou.cn",
+            "lanzou.com",
+            "lanzou.net",
+            "lanzou.org",
+            "lanzoua.cn",
+            "lanzoua.com",
+            "lanzoua.net",
+            "lanzoua.org",
+            "lanzoub.cn",
+            "lanzoub.com",
+            "lanzoub.net",
+            "lanzoub.org",
+            "lanzouc.cn",
+            "lanzouc.com",
+            "lanzouc.net",
+            "lanzouc.org",
+            "lanzoud.cn",
+            "lanzoud.com",
+            "lanzoud.net",
+            "lanzoud.org",
+            "lanzoue.cn",
+            "lanzoue.com",
+            "lanzoue.net",
+            "lanzoue.org",
+            "lanzouf.cn",
+            "lanzouf.com",
+            "lanzouf.net",
+            "lanzouf.org",
+            "lanzoug.cn",
+            "lanzoug.com",
+            "lanzoug.net",
+            "lanzoug.org",
+            "lanzouh.cn",
+            "lanzouh.com",
+            "lanzouh.net",
+            "lanzouh.org",
+            "lanzoui.cn",
+            "lanzoui.com",
+            "lanzoui.net",
+            "lanzoui.org",
+            "lanzouj.cn",
+            "lanzouj.com",
+            "lanzouj.net",
+            "lanzouj.org",
+            "lanzouk.cn",
+            "lanzouk.com",
+            "lanzouk.net",
+            "lanzouk.org",
+            "lanzoul.cn",
+            "lanzoul.com",
+            "lanzoul.net",
+            "lanzoul.org",
+            "lanzoum.cn",
+            "lanzoum.com",
+            "lanzoum.net",
+            "lanzoum.org",
+            "lanzoun.cn",
+            "lanzoun.com",
+            "lanzoun.net",
+            "lanzoun.org",
+            "lanzouo.cn",
+            "lanzouo.com",
+            "lanzouo.net",
+            "lanzouo.org",
+            "lanzoup.cn",
+            "lanzoup.com",
+            "lanzoup.net",
+            "lanzoup.org",
+            "lanzouq.cn",
+            "lanzouq.com",
+            "lanzouq.net",
+            "lanzouq.org",
+            "lanzour.cn",
+            "lanzour.com",
+            "lanzour.net",
+            "lanzour.org",
+            "lanzous.cn",
+            "lanzous.com",
+            "lanzous.net",
+            "lanzous.org",
+            "lanzout.cn",
+            "lanzout.com",
+            "lanzout.net",
+            "lanzout.org",
+            "lanzouu.cn",
+            "lanzouu.com",
+            "lanzouu.net",
+            "lanzouu.org",
+            "lanzouv.cn",
+            "lanzouv.com",
+            "lanzouv.net",
+            "lanzouv.org",
+            "lanzouw.cn",
+            "lanzouw.com",
+            "lanzouw.net",
+            "lanzouw.org",
+            "lanzoux.cn",
+            "lanzoux.com",
+            "lanzoux.net",
+            "lanzoux.org",
+            "lanzouy.cn",
+            "lanzouy.com",
+            "lanzouy.net",
+            "lanzouy.org",
+            "lanzouz.cn",
+            "lanzouz.com",
+            "lanzouz.net",
+            "lanzouz.org",
+            "lanzox.cn",
+            "lanzox.com",
+            "lanzox.net",
+            "lanzox.org"
+          ],
+          "pathPrefixes": [
+            "/"
+          ]
+        }
+      ]
+    },
+    "pan115": {
+      "reason": "match 未锚定协议，且主机/路径含可选并列与长度量词；按现有 115 主域族的 /s/ 与 /sw 入口覆盖。",
+      "rules": [
+        {
+          "hosts": [
+            "115.com",
+            "115cdn.com",
+            "115rc.com"
+          ],
+          "pathPrefixes": [
+            "/s/",
+            "/sw"
+          ]
+        }
+      ]
+    },
+    "pan123": {
+      "reason": "match 未锚定协议，且 api/srr?sk= 是站内接口片段而非可注册链接；覆盖 123pan/123865 的 /s/ 与 share 子域的 /123pan/。",
+      "rules": [
+        {
+          "hosts": [
+            "123pan.com",
+            "*.123pan.com",
+            "123865.com",
+            "*.123865.com",
+            "123pan.cn",
+            "*.123pan.cn"
+          ],
+          "pathPrefixes": [
+            "/s/"
+          ]
+        },
+        {
+          "hosts": [
+            "share.123pan.cn",
+            "*.share.123pan.cn"
+          ],
+          "pathPrefixes": [
+            "/123pan/"
+          ]
+        }
+      ]
+    },
+    "pixiv": {
+      "reason": "match 含可选语言前缀、数字捕获组与 query 条件；覆盖常见 artworks、/i/、novel 与 member_illust.php，带语言前缀的链接不在此轮系统直开范围。",
+      "rules": [
+        {
+          "hosts": [
+            "pixiv.net",
+            "www.pixiv.net"
+          ],
+          "pathPrefixes": [
+            "/artworks/",
+            "/i/",
+            "/novel/",
+            "/member_illust.php"
+          ]
+        }
+      ]
+    },
+    "twitter": {
+      "reason": "match 中用户名位于 /status 之前且使用字符类/数字量词，pathPrefix 无法表达；手工按 x/twitter 及其 www/mobile 主机接管，具体链接仍由插件 match 校验。",
+      "rules": [
+        {
+          "hosts": [
+            "x.com",
+            "www.x.com",
+            "mobile.x.com",
+            "twitter.com",
+            "www.twitter.com",
+            "mobile.twitter.com"
+          ],
+          "pathPrefixes": [
+            "/"
+          ]
+        }
+      ]
+    }
+  }
+}

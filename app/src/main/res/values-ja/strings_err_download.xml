@@ -44,6 +44,15 @@
     <string name="ed_notif_text_error">%1$s：%2$s</string>
     <string name="ed_notif_short_done">完了</string>
     <string name="ed_notif_short_failed">失敗</string>
+    <string name="ed_notif_progress_bytes">%1$d%% · %2$s / %3$s</string>
+    <string name="ed_notif_downloaded">ダウンロード済み %1$s</string>
+    <string name="parse_notif_parsing">解析中</string>
+    <string name="parse_notif_parsing_detail">共有内容を取得しています…</string>
+    <string name="parse_notif_completed">解析完了</string>
+    <string name="parse_notif_failed">解析失敗</string>
+    <string name="parse_notif_completed_detail">コンテンツの準備ができました</string>
+    <string name="parse_notif_failed_detail">このリンクを解析できませんでした。アプリに戻ってもう一度お試しください。</string>
+    <string name="parse_notif_found_count">%1$d 件のファイルが見つかりました</string>
     <string name="ed_magnet_name_short">磁力_%1$s</string>
     <string name="ed_magnet_task_name">磁力タスク</string>
     <string name="ed_custom_dir">カスタムフォルダ</string>

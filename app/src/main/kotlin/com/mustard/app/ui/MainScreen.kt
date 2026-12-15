@@ -169,6 +169,7 @@ import com.mustard.app.ui.screens.AboutScreen
 import com.mustard.app.ui.screens.AnnouncementPopupDialog
 import com.mustard.app.ui.screens.AnnouncementScreen
 import com.mustard.app.ui.screens.AnnouncementUnreadBadge
+import com.mustard.app.ui.screens.AppLogScreen
 import com.mustard.app.ui.screens.BookmarkScreen
 import com.mustard.app.ui.screens.DownloadScreen
 import com.mustard.app.ui.screens.DriveScreen
@@ -255,6 +256,9 @@ internal const val OVERLAY_KEY_DOWNLOAD_SETTINGS = "overlay-download-settings"
 /** 网络与更新页：从设置页「网络与更新」那一行进入，整行长成整页 */
 internal const val OVERLAY_KEY_NETWORK_UPDATE = "overlay-network-update"
 
+/** 应用日志页：从设置页「日志」那一行进入，整行长成整页 */
+internal const val OVERLAY_KEY_APP_LOG = "overlay-app-log"
+
 /**
  * 主页框架：
  * - 顶部可折叠标题（MediumFlexibleTopAppBar，Expressive 柔性顶栏），切换 Tab 时标题文字随 Tab 变化，折叠状态不受影响；
@@ -323,6 +327,7 @@ fun MainScreen(
     var showLanguage by rememberSaveable { mutableStateOf(false) }
     var showDownloadSettings by rememberSaveable { mutableStateOf(false) }
     var showNetworkUpdate by rememberSaveable { mutableStateOf(false) }
+    var showAppLog by rememberSaveable { mutableStateOf(false) }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
     var showGopeed by rememberSaveable { mutableStateOf(false) }
     var showAnnouncements by rememberSaveable { mutableStateOf(false) }
@@ -1104,6 +1109,7 @@ fun MainScreen(
         showLanguage -> OVERLAY_KEY_LANGUAGE
         showDownloadSettings -> OVERLAY_KEY_DOWNLOAD_SETTINGS
         showNetworkUpdate -> OVERLAY_KEY_NETWORK_UPDATE
+        showAppLog -> OVERLAY_KEY_APP_LOG
         showBookmarks -> OVERLAY_KEY_BOOKMARKS
         showGopeed -> OVERLAY_KEY_GOPEED
         showAnnouncements -> OVERLAY_KEY_ANNOUNCEMENTS
@@ -1188,6 +1194,11 @@ fun MainScreen(
                 // 「网络与更新」行 → 网络与更新页
                 val networkUpdateRowModifier = Modifier.sharedBounds(
                     rememberSharedContentState(OVERLAY_KEY_NETWORK_UPDATE),
+                    animatedVisibilityScope = sourceScope
+                )
+                // 「日志」行 → 应用日志页
+                val appLogRowModifier = Modifier.sharedBounds(
+                    rememberSharedContentState(OVERLAY_KEY_APP_LOG),
                     animatedVisibilityScope = sourceScope
                 )
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -1342,6 +1353,7 @@ fun MainScreen(
                                     languageRowModifier = languageRowModifier,
                                     downloadSettingsRowModifier = downloadSettingsRowModifier,
                                     networkUpdateRowModifier = networkUpdateRowModifier,
+                                    logRowModifier = appLogRowModifier,
                                     onThemeClick = { showTheme = true },
                                     onAboutClick = { showAbout = true },
                                     onSupportClick = { showSupport = true },
@@ -1350,6 +1362,7 @@ fun MainScreen(
                                     onLanguageClick = { showLanguage = true },
                                     onDownloadSettingsClick = { showDownloadSettings = true },
                                     onNetworkUpdateClick = { showNetworkUpdate = true },
+                                    onAppLogClick = { showAppLog = true },
                                     backupManager = backupManager,
                                     // 手动检查更新与开发调试预览都复用 MainScreen 的更新弹窗状态
                                     onCheckUpdate = checkForUpdate,
@@ -1471,6 +1484,9 @@ fun MainScreen(
                             )
                             OVERLAY_KEY_NETWORK_UPDATE -> NetworkUpdateScreen(
                                 onBack = { showNetworkUpdate = false }
+                            )
+                            OVERLAY_KEY_APP_LOG -> AppLogScreen(
+                                onBack = { showAppLog = false }
                             )
                             OVERLAY_KEY_GOPEED -> DownloadEngineScreen(onBack = { showGopeed = false })
                             OVERLAY_KEY_ANNOUNCEMENTS -> AnnouncementScreen(

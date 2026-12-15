@@ -118,7 +118,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.annotation.StringRes
 import com.mustard.app.R
 import com.mustard.app.data.backup.AuthBackupManager
 import com.mustard.app.data.backup.AuthCrypto
@@ -129,6 +128,7 @@ import com.mustard.app.data.gopeed.GopeedEngine
 import com.mustard.app.data.network.HttpClients
 import com.mustard.app.data.prefs.SettingsRepository
 import com.mustard.app.data.update.UpdateChecker
+import com.mustard.app.plugin.PluginStore
 import com.mustard.app.ui.SnackbarController
 import com.mustard.app.ui.components.YunXLoading
 import com.mustard.app.ui.theme.ListGroupGap
@@ -154,21 +154,8 @@ import kotlinx.coroutines.withContext
  */
 private val threadOptions = listOf(1, 2, 4, 8, 16, 32, 64, 128, 256, 512)
 
-/** 按平台下载线程数设置项 */
-private data class ThreadPlatform(val platform: String, @StringRes val label: Int)
-
-private val threadPlatforms = listOf(
-    ThreadPlatform(DownloadPlatform.QUARK, R.string.platform_quark),
-    ThreadPlatform(DownloadPlatform.UC, R.string.platform_uc),
-    ThreadPlatform(DownloadPlatform.XUNLEI, R.string.platform_xunlei),
-    ThreadPlatform(DownloadPlatform.BAIDU, R.string.platform_baidu),
-    ThreadPlatform(DownloadPlatform.C139, R.string.platform_c139),
-    ThreadPlatform(DownloadPlatform.PAN123, R.string.platform_pan123),
-    ThreadPlatform(DownloadPlatform.PAN115, R.string.platform_pan115),
-    ThreadPlatform(DownloadPlatform.GUANGYA, R.string.platform_guangya),
-    ThreadPlatform(DownloadPlatform.ILANZOU, R.string.platform_ilanzou),
-    ThreadPlatform(DownloadPlatform.LANZOU, R.string.platform_lanzou),
-)
+/** 下载线程数设置项：已安装插件（platform = 插件 id）或「默认（其他）」（platform = generic） */
+private data class ThreadTarget(val platform: String, val label: String)
 
 /** 跳转系统「应用通知」设置页（Android 8+ 通用入口；失败时退回应用详情页）。跨文件复用（下载设置页） */
 internal fun openNotificationSettings(context: Context) {
@@ -226,6 +213,8 @@ fun SettingsScreen(
     downloadSettingsRowModifier: Modifier = Modifier,
     /** 「网络与更新」行的容器变换源侧修饰符（同上，由 MainScreen 构造） */
     networkUpdateRowModifier: Modifier = Modifier,
+    /** 「日志」行的容器变换源侧修饰符（同上，由 MainScreen 构造） */
+    logRowModifier: Modifier = Modifier,
     onThemeClick: () -> Unit,
     onAboutClick: () -> Unit,
     onSupportClick: () -> Unit,
@@ -244,10 +233,11 @@ fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     /** 开发调试菜单的「显示检查更新弹窗」：直接用 MainScreen 已拿到的真实 Release 弹窗，不发请求、不比较版本 */
     onPreviewUpdateSheet: () -> Unit,
+    /** 打开「应用日志」二级页 */
+    onAppLogClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showThreadsDialog by remember { mutableStateOf(false) }
-    var showLogDialog by remember { mutableStateOf(false) }
     // 认证信息导出弹窗（AES 加密 + 导出范围）
     var showExportAuthDialog by remember { mutableStateOf(false) }
     // 认证信息导入：加密文件内容（非空时弹解密密码框）
@@ -256,8 +246,8 @@ fun SettingsScreen(
     // 导出/导入处理中（PBKDF2 21万次迭代派生密钥，偶发 1~3s，期间显示加载弹窗）
     var isExporting by remember { mutableStateOf(false) }
     var isImporting by remember { mutableStateOf(false) }
-    // 按平台线程数：二级弹窗当前选择的平台
-    var selectedThreadPlatform by remember { mutableStateOf(threadPlatforms.first()) }
+    // 按平台线程数：二级弹窗当前选择的目标（插件或默认项）
+    var selectedThreadTarget by remember { mutableStateOf<ThreadTarget?>(null) }
     var showPlatformThreadDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -575,9 +565,10 @@ fun SettingsScreen(
         SettingsItem(
             icon = Icons.Outlined.Article,
             shape = listGroupShape(ListGroupPos.LAST),
+            modifier = logRowModifier,
             title = stringResource(R.string.settings_export_log),
             description = stringResource(R.string.settings_export_log_desc),
-            onClick = { showLogDialog = true }
+            onClick = onAppLogClick
         )
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -688,98 +679,6 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showEngineDirDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-
-    // 导出日志方式选择弹窗
-    if (showLogDialog) {
-        AlertDialog(
-            onDismissRequest = { showLogDialog = false },
-            title = { Text(stringResource(R.string.dialog_log_title)) },
-            text = {
-                Column {
-                    Text(
-                        text = stringResource(R.string.dialog_log_choose),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    TextButton(
-                        onClick = {
-                            showLogDialog = false
-                            scope.launch {
-                                val file = withContext(Dispatchers.IO) { LogExporter.export(context) }
-                                if (file != null && LogExporter.share(context, file)) {
-                                    SnackbarController.show(AppStrings.get(R.string.snack_log_shared))
-                                } else {
-                                    SnackbarController.show(AppStrings.get(R.string.snack_log_export_failed))
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.dialog_log_share))
-                    }
-                    TextButton(
-                        onClick = {
-                            showLogDialog = false
-                            scope.launch {
-                                val ok = withContext(Dispatchers.IO) {
-                                    LogExporter.saveToDownloads(context)
-                                }
-                                SnackbarController.show(
-                                    if (ok) AppStrings.get(R.string.snack_log_saved)
-                                    else AppStrings.get(R.string.snack_log_save_failed)
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.dialog_log_save))
-                    }
-                    TextButton(
-                        onClick = {
-                            showLogDialog = false
-                            scope.launch {
-                                val ok = withContext(Dispatchers.IO) {
-                                    LogExporter.clearLogcat()
-                                }
-                                SnackbarController.show(
-                                    if (ok) AppStrings.get(R.string.snack_log_cleared)
-                                    else AppStrings.get(R.string.snack_log_clear_failed)
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.dialog_log_clear))
-                    }
-                    // 诊断模式开着时额外提供 zip：把 diagnostic_logs 下的分模块日志一次带走
-                    if (settingsRepo.diagnosticMode) {
-                        TextButton(
-                            onClick = {
-                                showLogDialog = false
-                                scope.launch {
-                                    val zip = withContext(Dispatchers.IO) { LogExporter.exportDiagnosticZip(context) }
-                                    if (zip != null && LogExporter.share(context, zip)) {
-                                        SnackbarController.show(AppStrings.get(R.string.snack_diag_log_shared, zip.name))
-                                    } else {
-                                        SnackbarController.show(AppStrings.get(R.string.snack_diag_log_empty))
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(stringResource(R.string.dialog_log_export_zip))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLogDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -974,8 +873,13 @@ fun SettingsScreen(
         )
     }
 
-    // 线程数选择弹窗（按平台）
+    // 线程数选择弹窗（按已安装插件动态生成，末尾追加「默认（其他）」）
     if (showThreadsDialog) {
+        // 每次打开弹窗时读取已安装插件：安装/卸载后列表自动跟着变，顺序沿用插件管理页的排序
+        val targets = remember {
+            PluginStore.allOrdered(context).map { ThreadTarget(it.id, it.name) } +
+                ThreadTarget(DownloadPlatform.GENERIC, context.getString(R.string.dialog_threads_default))
+        }
         AlertDialog(
             onDismissRequest = { showThreadsDialog = false },
             title = { Text(stringResource(R.string.dialog_threads_title)) },
@@ -993,21 +897,21 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    threadPlatforms.forEach { item ->
+                    targets.forEach { item ->
                         val current = settingsRepo.downloadThreadsFor(item.platform)
                         val isXunlei = item.platform == DownloadPlatform.XUNLEI
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = !isXunlei) {
-                                    selectedThreadPlatform = item
+                                    selectedThreadTarget = item
                                     showPlatformThreadDialog = true
                                 }
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = stringResource(item.label),
+                                text = item.label,
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1043,44 +947,47 @@ fun SettingsScreen(
 
     // 单个平台线程数选择（二级弹窗）
     if (showPlatformThreadDialog) {
-        val current = settingsRepo.downloadThreadsFor(selectedThreadPlatform.platform)
-        AlertDialog(
-            onDismissRequest = { showPlatformThreadDialog = false },
-            title = { Text(stringResource(R.string.dialog_platform_threads_title, stringResource(selectedThreadPlatform.label))) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    threadOptions.chunked(2).forEach { rowValues ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            rowValues.forEach { value ->
-                                RadioThreadRow(
-                                    value = value,
-                                    threads = current,
-                                    onSelect = { v ->
-                                        settingsRepo.setDownloadThreads(selectedThreadPlatform.platform, v)
-                                        showPlatformThreadDialog = false
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
+        val target = selectedThreadTarget
+        if (target != null) {
+            val current = settingsRepo.downloadThreadsFor(target.platform)
+            AlertDialog(
+                onDismissRequest = { showPlatformThreadDialog = false },
+                title = { Text(stringResource(R.string.dialog_platform_threads_title, target.label)) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        threadOptions.chunked(2).forEach { rowValues ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                rowValues.forEach { value ->
+                                    RadioThreadRow(
+                                        value = value,
+                                        threads = current,
+                                        onSelect = { v ->
+                                            settingsRepo.setDownloadThreads(target.platform, v)
+                                            showPlatformThreadDialog = false
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                // 奇数个时补空占位，保持两列对齐
+                                if (rowValues.size == 1) Spacer(modifier = Modifier.weight(1f))
                             }
-                            // 奇数个时补空占位，保持两列对齐
-                            if (rowValues.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPlatformThreadDialog = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPlatformThreadDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
+            )
+        }
     }
 
     // 导出认证信息弹窗（AES 加密密码 + 导出范围）

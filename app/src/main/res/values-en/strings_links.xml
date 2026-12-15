@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_open_v2_title">One-tap share links</string>
+    <string name="link_open_v2_intro">When you tap a share link in a browser or another app, the system can offer Mustard to open and parse it directly. The plugin list below comes from the plugins installed right now.</string>
+    <string name="link_open_v2_dynamic_hint">Each plugin has domain filters written into the app at build time. Installing or uninstalling a plugin updates both this list and the links the system can hand to Mustard.</string>
+    <string name="link_open_v2_third_party_hint">Domains of third-party plugins are not inside the installed APK, so the system will not offer Mustard for them. They still work through Share, the clipboard, or pasting inside the app.</string>
+    <string name="link_open_v2_disable_hint">Turning an item off means Mustard no longer takes links for that plugin from the system. Changes take effect immediately, no restart needed.</string>
+    <string name="link_open_v2_open_settings">Associate domains in system settings</string>
+    <string name="link_open_v2_settings_desc">Open “Default opening → Open supported links” and check the share-link domains Mustard should handle</string>
+    <string name="link_open_v2_target_self_protocol">Custom schemes (mustard:// / yunx://)</string>
+    <string name="link_open_v2_plugin_not_in_manifest">This build has no domain filters for this plugin; use Share, the clipboard, or paste inside the app</string>
+</resources>

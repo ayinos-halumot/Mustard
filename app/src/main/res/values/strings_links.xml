@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_open_v2_title">分享链接一键唤起</string>
+    <string name="link_open_v2_intro">在浏览器或其它 App 里点分享链接时，系统可以让你选择用「芥子」直接打开并解析。下面的插件列表来自你当前已安装的插件。</string>
+    <string name="link_open_v2_dynamic_hint">每个插件对应一份构建时写入的域名过滤；插件安装、卸载后，这个列表和系统可唤起的范围会跟着更新。</string>
+    <string name="link_open_v2_third_party_hint">第三方插件的域名不在安装包内，系统不会弹出「用芥子打开」；这类插件仍可通过分享菜单、剪贴板或应用内粘贴使用。</string>
+    <string name="link_open_v2_disable_hint">关闭某一项 = 不再从系统接管该插件的链接；改动立即生效，无需重启。</string>
+    <string name="link_open_v2_open_settings">去系统设置关联域名</string>
+    <string name="link_open_v2_settings_desc">打开「默认打开 → 打开支持的链接」，把要接管的分享链接域名勾给芥子</string>
+    <string name="link_open_v2_target_self_protocol">自有协议（mustard:// / yunx://）</string>
+    <string name="link_open_v2_plugin_not_in_manifest">当前安装包未包含此插件的域名过滤，只能通过分享、剪贴板或应用内使用</string>
+</resources>

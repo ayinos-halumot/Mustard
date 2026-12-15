@@ -383,32 +383,47 @@ class DownloadManager(
     /** 前台服务计数：有任务在下载时保持前台（避免切后台限速/进程被杀） */
     private val activeTaskCount = java.util.concurrent.atomic.AtomicInteger(0)
 
-    /** 前台通知进度节流（毫秒）：2 秒更新一次，避免频繁刷新系统通知 */
+    /** 通知进度节流：最小间隔 500ms；百分比变化 ≥5% 或兜底 2 秒刷新一次，避免刷爆系统通知 */
+    private val notifyMinIntervalMs = 500L
     private val notifyThrottleMs = 2000L
+    private val notifyPercentStep = 5
     private val lastNotifyTs = AtomicLong(0)
+    private val lastNotifyPercent = AtomicInteger(-1)
 
     /** 合并阶段进度上报节流（毫秒）：分片合并回调很密，百分比不变时最多这么久报一次 */
     private val mergeReportIntervalMs = 300L
 
-    /** 更新前台通知进度（2 秒节流；total<=0 时不确定进度，只更新标题；可显示下载速度） */
+    /** 更新前台通知进度（500ms 最小间隔 + 5% 变化 / 2 秒兜底；total<=0 时不确定进度） */
     private fun notifyProgress(id: Long, fileName: String, new: Long, total: Long) {
         val now = System.currentTimeMillis()
-        if (now - lastNotifyTs.get() >= notifyThrottleMs) {
-            lastNotifyTs.set(now)
-            // ★ 内存观测（复用同一条 2 秒节流，无额外开销）：已用堆超 3/4 时打一行，
-            //   让「日志导出」带上 OOM 前的堆时间线，事后不依赖 HPROF 也能看出趋势
-            val rt = Runtime.getRuntime()
-            val used = rt.totalMemory() - rt.freeMemory()
-            if (used * 4 > rt.maxMemory() * 3) {
-                Log.w(TAG, "内存高压 used=${used / 1024 / 1024}MB max=${rt.maxMemory() / 1024 / 1024}MB " +
-                    "tasks=${_stats.value.size} inflightCap=$MAX_INFLIGHT_CHUNKS " +
-                    "inflightUsed=${MAX_INFLIGHT_CHUNKS - inflightLimiter.availablePermits}")
-            }
-            val percent = if (total > 0) ((new * 100 / total).toInt().coerceIn(0, 100)) else -1
-            val speed = _stats.value[id]?.speed ?: 0L
-            val speedText = if (speed > 0) formatSpeed(speed) else ""
-            DownloadService.update(context, fileName, percent, speedText, showSpeedProvider())
+        val percent = if (total > 0) ((new * 100 / total).toInt().coerceIn(0, 100)) else -1
+        val lastAt = lastNotifyTs.get()
+        val elapsed = now - lastAt
+        val lastPercent = lastNotifyPercent.get()
+        val firstReport = lastAt == 0L
+        val percentDue = percent >= 0 && (
+            lastPercent < 0 || percent < lastPercent || percent - lastPercent >= notifyPercentStep || percent == 100
+            )
+        val due = firstReport || (
+            elapsed >= notifyMinIntervalMs && (percentDue || elapsed >= notifyThrottleMs)
+            )
+        if (!due) return
+        if (!lastNotifyTs.compareAndSet(lastAt, now)) return
+        lastNotifyPercent.set(percent)
+        // ★ 内存观测（复用同一条进度节流，无额外开销）：已用堆超 3/4 时打一行，
+        //   让「日志导出」带上 OOM 前的堆时间线，事后不依赖 HPROF 也能看出趋势
+        val rt = Runtime.getRuntime()
+        val used = rt.totalMemory() - rt.freeMemory()
+        if (used * 4 > rt.maxMemory() * 3) {
+            Log.w(TAG, "内存高压 used=${used / 1024 / 1024}MB max=${rt.maxMemory() / 1024 / 1024}MB " +
+                "tasks=${_stats.value.size} inflightCap=$MAX_INFLIGHT_CHUNKS " +
+                "inflightUsed=${MAX_INFLIGHT_CHUNKS - inflightLimiter.availablePermits}")
         }
+        val speed = _stats.value[id]?.speed ?: 0L
+        val speedText = if (speed > 0) formatSpeed(speed) else ""
+        DownloadService.update(
+            context, fileName, percent, speedText, showSpeedProvider(), downloaded = new, total = total
+        )
     }
 
     private fun formatSpeed(bytesPerSec: Long): String {
@@ -1208,7 +1223,7 @@ class DownloadManager(
             val name = runCatching { dao.get(id)?.fileName }.getOrNull()
                 ?: AppStrings.get(R.string.ed_default_task_name)
             // 走引用计数版：内核包下载（KernelProvisioner）也在用同一条前台服务，谁都不能直接停
-            DownloadService.acquire(context, name)
+            DownloadService.acquire(context, name, showSpeedProvider())
         }
         // 锁屏保持下载：开启时获取 PARTIAL_WAKE_LOCK（息屏维持 CPU/网络）
         acquireWakeLockIfNeeded()

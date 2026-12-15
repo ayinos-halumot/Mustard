@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -65,6 +66,7 @@ import com.mustard.app.R
 import com.mustard.app.data.network.HttpClients
 import com.mustard.app.data.prefs.SettingsRepository
 import com.mustard.app.data.update.UpdateChecker
+import com.mustard.app.plugin.PluginDevSettings
 import com.mustard.app.ui.SnackbarController
 import com.mustard.app.ui.theme.ListGroupGap
 import com.mustard.app.ui.theme.ListGroupPos
@@ -73,7 +75,7 @@ import com.mustard.app.ui.theme.listGroupShape
 import com.mustard.app.util.AppStrings
 
 /**
- * 「网络与更新」二级页：接受预发布版更新 / GitHub 下载镜像 / 网络代理 这三项收在这里。
+ * 「网络与更新」二级页：接受预发布版更新 / 接受测试版插件 / GitHub 下载镜像 / 网络代理收在这里。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +91,8 @@ fun NetworkUpdateScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var proxyHost by remember { mutableStateOf(settingsRepo.proxyHost) }
     var proxyPort by remember { mutableStateOf(settingsRepo.proxyPort.toString()) }
     var showProxyDialog by remember { mutableStateOf(false) }
+    // 插件测试版开关独立存储（plugin_settings/accept_dev_plugins），默认关闭
+    var acceptDevPlugins by remember { mutableStateOf(PluginDevSettings.isAcceptingDev(context)) }
 
     BackHandler { onBack() }
 
@@ -142,7 +146,7 @@ fun NetworkUpdateScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
             SettingsItem(
                 icon = Icons.Outlined.SystemUpdate,
-                shape = listGroupShape(ListGroupPos.SINGLE),
+                shape = listGroupShape(ListGroupPos.FIRST),
                 title = stringResource(R.string.settings_accept_prerelease),
                 description = stringResource(
                     if (ThemeController.acceptPrereleaseUpdate) R.string.settings_accept_prerelease_desc_on
@@ -157,6 +161,28 @@ fun NetworkUpdateScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 checked = ThemeController.acceptPrereleaseUpdate,
                 trailing = {
                     Switch(checked = ThemeController.acceptPrereleaseUpdate, onCheckedChange = null)
+                }
+            )
+
+            Spacer(modifier = Modifier.height(ListGroupGap))
+
+            SettingsItem(
+                icon = Icons.Outlined.BugReport,
+                shape = listGroupShape(ListGroupPos.LAST),
+                title = "接受测试版插件（-devN）",
+                description = if (acceptDevPlugins) {
+                    "来源库列表与更新会包含 -devN 测试版插件"
+                } else {
+                    "默认屏蔽 -devN 测试版插件；从文件安装时先确认"
+                },
+                onClick = {
+                    val next = !acceptDevPlugins
+                    PluginDevSettings.setAcceptingDev(context, next)
+                    acceptDevPlugins = next
+                },
+                checked = acceptDevPlugins,
+                trailing = {
+                    Switch(checked = acceptDevPlugins, onCheckedChange = null)
                 }
             )
 

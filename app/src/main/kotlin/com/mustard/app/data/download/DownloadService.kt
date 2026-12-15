@@ -19,25 +19,17 @@
 package com.mustard.app.data.download
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
-import android.graphics.RectF
 import android.os.Build
 import android.os.IBinder
 import com.mustard.app.MainActivity
 import com.mustard.app.R
+import com.mustard.app.data.notify.LiveUpdateNotifier
 import com.mustard.app.util.AppStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,9 +60,11 @@ class DownloadService : Service() {
                 val title = intent?.getStringExtra(EXTRA_TITLE)
                     ?: AppStrings.get(R.string.ed_notif_downloading_default)
                 val progress = intent?.getIntExtra(EXTRA_PROGRESS, -1) ?: -1
+                val downloaded = intent?.getLongExtra(EXTRA_DOWNLOADED, -1L) ?: -1L
+                val total = intent?.getLongExtra(EXTRA_TOTAL, -1L) ?: -1L
                 val speed = intent?.getStringExtra(EXTRA_SPEED) ?: ""
                 val showSpeed = intent?.getBooleanExtra(EXTRA_SHOW_SPEED, true) ?: true
-                startAsForeground(title, progress, speed, showSpeed)
+                startAsForeground(title, progress, downloaded, total, speed, showSpeed)
             }
         }
         return START_NOT_STICKY
@@ -86,44 +80,55 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
-    private fun startAsForeground(title: String, progress: Int, speed: String, showSpeed: Boolean) {
-        ensureChannel(this)
-        val notification = buildNotification(title, progress, speed, showSpeed)
+    private fun startAsForeground(
+        title: String,
+        progress: Int,
+        downloaded: Long,
+        total: Long,
+        speed: String,
+        showSpeed: Boolean
+    ) {
+        val notification = buildNotification(title, progress, downloaded, total, speed, showSpeed)
+        val shortText = if (progress in 0..100) "$progress%"
+        else AppStrings.get(R.string.ed_notif_status_downloading)
+        val promoted = showSpeed && LiveUpdateNotifier.requestPromotion(this, notification, shortText)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        LiveUpdateNotifier.logNotification(
+            "download",
+            "ongoing",
+            promotedRequested = promoted,
+            posted = true,
+            detail = "id=$NOTIFICATION_ID"
+        )
     }
 
-    private fun buildNotification(title: String, progress: Int, speed: String, showSpeed: Boolean): Notification {
+    private fun buildNotification(
+        title: String,
+        progress: Int,
+        downloaded: Long,
+        total: Long,
+        speed: String,
+        showSpeed: Boolean
+    ): Notification {
         val contentIntent = openDownloadTabIntent(this)
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
         val hasSpeed = showSpeed && speed.isNotBlank()
-        builder
-            .setSmallIcon(R.drawable.icon)
+        val detailText = when {
+            speed == MERGE_TEXT -> AppStrings.get(R.string.ed_notif_merging)
+            speed == AUDIO_TEXT -> AppStrings.get(R.string.ed_notif_extracting)
+            showSpeed -> buildDownloadDetail(progress, downloaded, total, if (hasSpeed) speed else "")
+            else -> AppStrings.get(R.string.ed_notif_background)
+        }
+        val builder = LiveUpdateNotifier.baseBuilder(this)
             .setContentTitle(title)
-            // 完整通知显示下载速度；合并/抽音轨阶段单独提示（都要跑几秒到几十秒）；简化模式仅提示下载中
-            .setContentText(
-                if (speed == MERGE_TEXT) AppStrings.get(R.string.ed_notif_merging)
-                else if (speed == AUDIO_TEXT) AppStrings.get(R.string.ed_notif_extracting)
-                else if (hasSpeed) AppStrings.get(R.string.ed_notif_speed, speed)
-                else AppStrings.get(R.string.ed_notif_background)
-            )
+            // 完整通知显示百分比、已下载/总量、速度；合并/抽音轨阶段单独提示；简化模式仅提示后台下载
+            .setContentText(detailText)
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-        // Android 16 流体云（实时更新）：胶囊与展开态左侧大图标都取「圆形应用图标」。
-        // ProgressStyle 的「追踪图标」就是 setLargeIcon 指定的图；不设置时系统会回落到方形应用图标，
-        // 于是胶囊里是一个方块、展开后左侧大图标位置为空 —— 这两个症状都由这一处修复。
-        if (Build.VERSION.SDK_INT >= 36) {
-            circularAppIcon(this)?.let { builder.setLargeIcon(it) }
-        }
         // 仅「完整通知」模式显示进度条；简化模式隐藏进度条
         if (showSpeed && progress in 0..100) {
             builder.setProgress(100, progress, false)
@@ -143,37 +148,56 @@ class DownloadService : Service() {
             }
             builder.setStyle(style)
         }
-        val notification = builder.build()
-        if (showSpeed && Build.VERSION.SDK_INT >= 36) {
-            // ② 请求提升为「进行中」通知（等价于 API 36.1 的 Notification.Builder.setRequestPromotedOngoing(true)）
-            notification.extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-            // ③ 状态栏胶囊的简短文案（等价于 Notification.Builder.setShortCriticalText(...)）
-            notification.extras.putCharSequence(
-                EXTRA_SHORT_CRITICAL_TEXT,
-                if (progress in 0..100) "$progress%" else AppStrings.get(R.string.ed_notif_status_downloading)
+        return builder.build()
+    }
+
+    /** 下载中的正文：百分比 / 已下载 / 总量 / 速度；总量未知（流式）时只显示已下载量。 */
+    private fun buildDownloadDetail(progress: Int, downloaded: Long, total: Long, speed: String): String {
+        val parts = ArrayList<String>(2)
+        if (downloaded >= 0L && total > 0L && progress in 0..100) {
+            parts.add(
+                AppStrings.get(
+                    R.string.ed_notif_progress_bytes,
+                    progress,
+                    formatBytes(downloaded),
+                    formatBytes(total)
+                )
             )
+        } else {
+            if (progress in 0..100) parts.add("$progress%")
+            if (downloaded >= 0L && total <= 0L) {
+                parts.add(AppStrings.get(R.string.ed_notif_downloaded, formatBytes(downloaded)))
+            }
         }
-        return notification
+        if (speed.isNotBlank()) parts.add(AppStrings.get(R.string.ed_notif_speed, speed))
+        return parts.filter { it.isNotBlank() }.joinToString(" · ")
+            .ifBlank { AppStrings.get(R.string.ed_notif_background) }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return "0 B"
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var index = 0
+        while (value >= 1024 && index < units.size - 1) {
+            value /= 1024
+            index++
+        }
+        return String.format("%.1f %s", value, units[index])
     }
 
     companion object {
-        private const val CHANNEL_ID = "yunx_download"
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_STOP = "com.mustard.app.action.STOP_DOWNLOAD"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_PROGRESS = "progress"
+        private const val EXTRA_DOWNLOADED = "downloaded"
+        private const val EXTRA_TOTAL = "total"
         private const val EXTRA_SPEED = "speed"
         private const val EXTRA_SHOW_SPEED = "show_speed"
 
         /** 进度条总刻度（千分比）：段长不用文件字节数，避免大文件字节数超出 Int 上限而溢出 */
         private const val PROGRESS_SCALE = 1000
-
-        /** 通知大图标的边长（dp）：系统会按胶囊 / 卡片尺寸自行缩放 */
-        private const val LARGE_ICON_DP = 64
-
-        /** 圆形应用图标缓存（进程内唯一）：通知高频刷新，避免反复解码 + 裁剪 */
-        @Volatile
-        private var cachedLargeIcon: Bitmap? = null
 
         /**
          * 合并阶段速度栏占位文案：DownloadManager 合并分片时把它当作 speed 传进来，
@@ -186,12 +210,6 @@ class DownloadService : Service() {
          * 当作 speed 传进来，通知正文因此显示「正在提取音频」，而不是「下载速度 提取中」。
          */
         const val AUDIO_TEXT = "提取中"
-
-        /** 请求提升为「进行中」通知的 extras 键（与 Notification.EXTRA_REQUEST_PROMOTED_ONGOING 同值） */
-        private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
-
-        /** 状态栏胶囊简短文案的 extras 键（与 Notification.EXTRA_SHORT_CRITICAL_TEXT 同值） */
-        private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
 
         /** 下载结果（完成/失败）通知 ID 基数：每个任务一条，避免并发任务互相覆盖 */
         private const val RESULT_ID_BASE = 2000
@@ -224,54 +242,6 @@ class DownloadService : Service() {
             )
         }
 
-        private fun ensureChannel(context: Context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                    nm.createNotificationChannel(
-                        NotificationChannel(CHANNEL_ID, AppStrings.get(R.string.ed_notif_channel_name), NotificationManager.IMPORTANCE_LOW)
-                    )
-                }
-            }
-        }
-
-        /**
-         * 圆形应用图标，用作通知大图标。
-         *
-         * [R.drawable.icon] 是 748×748 的整块方形位图（四角不透明、没有圆角），直接当大图标用会被渲染成方块；
-         * 这里「居中裁成正方形 → 套圆形蒙版」得到圆形图标。Android 16 流体云（实时更新）的
-         * 胶囊图标与展开态左侧大图标取的是同一张图（ProgressStyle 的「追踪图标」= setLargeIcon），
-         * 所以一处设置同时解决「胶囊是方的」与「展开后左侧没有大图标」两个问题。
-         *
-         * 结果进程内缓存：通知每 2 秒刷新一次，不能每次刷新都重新解码 + 裁剪。
-         * 解码时 `inScaled = false`：图标放在无密度限定的 `drawable/` 下，按默认密度解码会在高 DPI 设备上被放大数倍。
-         */
-        private fun circularAppIcon(context: Context): Bitmap? {
-            cachedLargeIcon?.let { return it }
-            return runCatching {
-                val opts = BitmapFactory.Options().apply { inScaled = false }
-                val src = BitmapFactory.decodeResource(context.resources, R.drawable.icon, opts)
-                    ?: return@runCatching null
-                val size = (LARGE_ICON_DP * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-                val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(output)
-                val dst = RectF(0f, 0f, size.toFloat(), size.toFloat())
-                // ① 先画一个实心圆作蒙版底
-                canvas.drawOval(dst, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() })
-                // ② SRC_IN：源图只保留与圆相交的部分 ⇒ 方形位图被切成圆形
-                val edge = minOf(src.width, src.height)
-                val srcRect = Rect(
-                    (src.width - edge) / 2, (src.height - edge) / 2,
-                    (src.width + edge) / 2, (src.height + edge) / 2
-                )
-                canvas.drawBitmap(
-                    src, srcRect, dst,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN) }
-                )
-                output.also { cachedLargeIcon = it }
-            }.getOrNull()
-        }
-
         /**
          * 下载结束（完成/失败）：先在流体云保留一段终态胶囊，随后转为可划掉的普通通知。
          * 由 DownloadManager 在任务终态时调用；不依赖服务存活（此时服务可能已随最后一个任务停止）。
@@ -286,21 +256,36 @@ class DownloadService : Service() {
             error: String = "",
             promote: Boolean = true
         ) {
-            val appContext = context.applicationContext
-            ensureChannel(appContext)
-            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val id = (RESULT_ID_BASE + taskId).toInt()
-            if (!promote || Build.VERSION.SDK_INT < 36) {
-                // 简化通知模式或系统不支持实时更新：直接给可划掉的普通结果通知
-                nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false))
-                return
-            }
-            // 终态胶囊：实时更新要求 ongoing，故停留期内保持 ongoing（另有超时兜底）
-            nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = true))
-            resultScope.launch {
-                delay(RESULT_LINGER_MS)
-                // 转为普通通知：可划掉、点击打开应用；流体云胶囊随之收起
-                nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false))
+            runCatching {
+                val appContext = context.applicationContext
+                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                val id = (RESULT_ID_BASE + taskId).toInt()
+                val phase = if (success) "result_success" else "result_failure"
+                if (!promote || !LiveUpdateNotifier.canPromote(appContext)) {
+                    // 简化通知模式或系统不支持实时更新：直接给可划掉的普通结果通知
+                    nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false))
+                    LiveUpdateNotifier.logNotification(
+                        "download", phase, promotedRequested = false, posted = true, detail = "id=$id"
+                    )
+                    return
+                }
+                // 终态胶囊：实时更新要求 ongoing，故停留期内保持 ongoing（另有超时兜底）
+                val lingerNotification = buildResultNotification(appContext, fileName, success, error, linger = true)
+                val shortText = AppStrings.get(
+                    if (success) R.string.ed_notif_short_done else R.string.ed_notif_short_failed
+                )
+                val requested = LiveUpdateNotifier.requestPromotion(appContext, lingerNotification, shortText)
+                nm.notify(id, lingerNotification)
+                LiveUpdateNotifier.logNotification(
+                    "download", phase, promotedRequested = requested, posted = true, detail = "id=$id"
+                )
+                resultScope.launch {
+                    delay(RESULT_LINGER_MS)
+                    // 转为普通通知：可划掉、点击打开应用；流体云胶囊随之收起
+                    runCatching {
+                        nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false))
+                    }
+                }
             }
         }
 
@@ -318,24 +303,13 @@ class DownloadService : Service() {
             val text = if (success) fileName
             else if (error.isBlank()) fileName
             else AppStrings.get(R.string.ed_notif_text_error, fileName, error)
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context)
-            }
-            builder
-                .setSmallIcon(R.drawable.icon)
+            val builder = LiveUpdateNotifier.baseBuilder(context)
                 .setContentTitle(title)
                 .setContentText(text)
                 // 实时更新必须是标准样式之一：结果通知用 BigTextStyle
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
-            // 与下载中的通知同一口径：流体云胶囊 / 展开态左侧都用圆形应用图标
-            if (Build.VERSION.SDK_INT >= 36) {
-                circularAppIcon(context)?.let { builder.setLargeIcon(it) }
-            }
             if (linger) {
                 builder.setOngoing(true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -344,32 +318,41 @@ class DownloadService : Service() {
             } else {
                 builder.setOngoing(false).setAutoCancel(true)
             }
-            val notification = builder.build()
-            if (linger && Build.VERSION.SDK_INT >= 36) {
-                notification.extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-                notification.extras.putCharSequence(
-                    EXTRA_SHORT_CRITICAL_TEXT,
-                    if (success) AppStrings.get(R.string.ed_notif_short_done)
-                    else AppStrings.get(R.string.ed_notif_short_failed)
-                )
-            }
-            return notification
+            return builder.build()
         }
 
         /** 下载任务开始时调用（服务不存在则创建前台服务） */
         fun start(context: Context, title: String, progress: Int = 0) {
-            start(context, title, progress, "", true)
+            start(context, title, progress, -1L, -1L, "", true)
         }
 
-        /** 更新/启动前台通知（标题/进度/速度变化；调用方节流） */
-        fun update(context: Context, title: String, progress: Int, speed: String, showSpeed: Boolean) {
-            start(context, title, progress, speed, showSpeed)
+        /** 更新/启动前台通知（标题/进度/已下载/总量/速度变化；调用方节流） */
+        fun update(
+            context: Context,
+            title: String,
+            progress: Int,
+            speed: String,
+            showSpeed: Boolean,
+            downloaded: Long = -1L,
+            total: Long = -1L
+        ) {
+            start(context, title, progress, downloaded, total, speed, showSpeed)
         }
 
-        private fun start(context: Context, title: String, progress: Int, speed: String, showSpeed: Boolean) {
+        private fun start(
+            context: Context,
+            title: String,
+            progress: Int,
+            downloaded: Long,
+            total: Long,
+            speed: String,
+            showSpeed: Boolean
+        ) {
             val intent = Intent(context, DownloadService::class.java)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_PROGRESS, progress)
+                .putExtra(EXTRA_DOWNLOADED, downloaded)
+                .putExtra(EXTRA_TOTAL, total)
                 .putExtra(EXTRA_SPEED, speed)
                 .putExtra(EXTRA_SHOW_SPEED, showSpeed)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -392,8 +375,10 @@ class DownloadService : Service() {
          * 与 [release] 必须配对，调用方自己保证（DownloadManager 用它的任务计数配对，
          * KernelProvisioner 用自己的 try/finally 配对）。
          */
-        fun acquire(context: Context, title: String) {
-            if (keepAliveUsers.incrementAndGet() == 1) start(context, title)
+        fun acquire(context: Context, title: String, showSpeed: Boolean = true) {
+            if (keepAliveUsers.incrementAndGet() == 1) {
+                start(context, title, 0, -1L, -1L, "", showSpeed)
+            }
         }
 
         /** 释放保活：最后一个走的才关掉服务，避免把别人的保活一起关掉 */

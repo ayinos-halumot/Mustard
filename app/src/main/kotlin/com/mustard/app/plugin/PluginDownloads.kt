@@ -38,7 +38,7 @@ object PluginDownloads {
      * 与直接调 `enqueue` 时的缺省值一致（`size=-1` 表示需要探测、空串表示「没有」）。
      *
      * @param size              已知文件大小（字节）；-1 = 未知，让下载器自己探测
-     * @param platform          平台标识（决定分片线程数）；插件通常传空串
+     * @param platform          平台标识（决定分片线程数）；插件桥未传或传空串时回落为当前插件 id
      * @param fallbackUrl       主 URL 不可达时的回退直连
      * @param mergeAudioUrl     需要合轨的音轨直链（B 站类 DASH 音视频分离）
      * @param mergeAudioHeaders 音轨请求头

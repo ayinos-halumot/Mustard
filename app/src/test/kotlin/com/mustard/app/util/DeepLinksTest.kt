@@ -56,6 +56,13 @@ class DeepLinksTest {
     }
 
     @Test
+    fun `mustard 自有协议与 yunx 兼容格式一致`() {
+        val encoded = URLEncoder.encode("https://pan.quark.cn/s/abc123", "UTF-8")
+        val data = "mustard://resolve?url=$encoded&pwd=1234"
+        assertEquals("https://pan.quark.cn/s/abc123?pwd=1234", DeepLinks.textFrom(view, data, null))
+    }
+
+    @Test
     fun `自有协议链接里已带 pwd 时不再重复拼接`() {
         val encoded = URLEncoder.encode("https://pan.quark.cn/s/abc?pwd=9999", "UTF-8")
         val data = "yunx://resolve?url=$encoded&pwd=1234"

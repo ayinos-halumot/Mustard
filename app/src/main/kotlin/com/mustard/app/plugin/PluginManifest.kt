@@ -17,7 +17,7 @@ data class PluginManifest(
     val id: String,
     val name: String,
     /**
-     * 插件版本：语义化 **`大.次.小`**（如 `1.11.0`），三段含义与「旧整数」兼容规则见 [PluginVersion]。
+     * 插件版本：语义化 **`大.次.小`** / **`大.次.小-devN`**（如 `1.12.0-dev3`），含义、比较与旧整数兼容见 [PluginVersion]。
      *
      * 解析统一走 [PluginVersion.normalize]：老清单里的整数 `N` 读成 `1.N.0`，
      * 已装旧版的设备因此与新索引落在同一坐标系，不会漏更新。

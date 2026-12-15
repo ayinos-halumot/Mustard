@@ -87,6 +87,8 @@ class YunXApp : Application() {
         scheduleDeepScan(this)
         // 多语言文案取值入口：必须先于任何 ViewModel / 数据层用到 AppStrings.get 的地方装配
         com.mustard.app.util.AppStrings.install(this)
+        // 实时活动通知（Android 16+ 流体云）：解析通知由 ViewModel 调用，需要应用级 Context
+        com.mustard.app.data.notify.LiveUpdateNotifier.install(this)
         // 插件仓库：解包 plugins/ 下的 .mustard，扫描已安装插件（失败不影响启动）
         runCatching {
             com.mustard.app.plugin.PluginStore.init(this)

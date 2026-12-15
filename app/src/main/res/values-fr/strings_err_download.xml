@@ -44,6 +44,15 @@
     <string name="ed_notif_text_error">%1$s : %2$s</string>
     <string name="ed_notif_short_done">Terminé</string>
     <string name="ed_notif_short_failed">Échec</string>
+    <string name="ed_notif_progress_bytes">%1$d%% · %2$s / %3$s</string>
+    <string name="ed_notif_downloaded">Téléchargé : %1$s</string>
+    <string name="parse_notif_parsing">Analyse</string>
+    <string name="parse_notif_parsing_detail">Récupération du contenu partagé…</string>
+    <string name="parse_notif_completed">Analyse terminée</string>
+    <string name="parse_notif_failed">Échec de l\'analyse</string>
+    <string name="parse_notif_completed_detail">Le contenu est prêt</string>
+    <string name="parse_notif_failed_detail">Impossible d\'analyser ce lien. Revenez à l\'application et réessayez.</string>
+    <string name="parse_notif_found_count">%1$d fichiers trouvés</string>
     <string name="ed_magnet_name_short">Magnet_%1$s</string>
     <string name="ed_magnet_task_name">Tâche magnet</string>
     <string name="ed_custom_dir">Dossier personnalisé</string>

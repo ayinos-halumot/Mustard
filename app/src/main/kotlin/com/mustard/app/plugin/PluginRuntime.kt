@@ -721,6 +721,7 @@ object PluginRuntime {
          *   `size` → `size`、`mergeAudioUrl` → `mergeAudioUrl`、`mergeAudioHeaders` → `mergeAudioHeaders`、
          *   `audioOnly` → `audioOnly`、`motionUrl` → `motionUrl`、`fallbackUrl` → `fallbackUrl`、
          *   `platform` → `platform`。合轨 / 动图 / 只留音频这三类任务宿主会强制走内置下载器。
+         *   `platform` 决定按平台保存的线程数：插件显式传什么就原样用什么；未传或空串时回落为当前插件 [plugin.id]。
          */
         @JavascriptInterface
         fun download(argsJson: String): String = respond(PluginPermissions.DOWNLOAD) {
@@ -785,7 +786,7 @@ object PluginRuntime {
                     mergeAudioHeaders = mergeAudioHeaders,
                     audioOnly = args.optBoolean("audioOnly", false),
                     motionUrl = motionUrl,
-                    platform = args.optString("platform"),
+                    platform = args.optString("platform").ifBlank { plugin.id },
                     fallbackUrl = fallbackUrl
                 )
             }

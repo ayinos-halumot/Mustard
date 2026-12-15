@@ -728,7 +728,9 @@ object KernelProvisioner {
         lastNotifyAt = now
         val percent = if (total > 0L) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
         runCatching {
-            DownloadService.update(context, NOTIFY_TITLE, percent, formatSpeed(lastSpeed), true)
+            DownloadService.update(
+                context, NOTIFY_TITLE, percent, formatSpeed(lastSpeed), true, downloaded = done, total = total
+            )
         }
     }
 

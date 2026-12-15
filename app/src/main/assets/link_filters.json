@@ -1,0 +1,1147 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "tools/generate-link-filters.mjs",
+  "sourceManifests": "../Mustard-Plugins/plugins/*/plugin.json",
+  "description": "Commit this generated file. Gradle builds and CI read only this file; they never read Mustard-Plugins or use the network.",
+  "plugins": [
+    {
+      "id": "acfun",
+      "name": "AcFun",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.AcfunLink",
+      "source": "override",
+      "sample": "acfun.cn/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "*.acfun.cn",
+            "acfun.cn"
+          ],
+          "pathPrefix": "/"
+        }
+      ],
+      "overrideReason": "主机可选单级子域；路径以内容规则 ac=/ac 结尾，Android pathPrefix 无法表达后缀条件，按站点域名接管，具体链接仍由插件 match 校验。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "^https?://([a-z0-9-]+\\.)?acfun\\.cn/.*(?:ac=|/ac)\\d+",
+          "reason": "路径前缀含非字面量字符：/.*(?:ac=|/ac)\\d+"
+        }
+      ]
+    },
+    {
+      "id": "baidu",
+      "name": "百度网盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.BaiduLink",
+      "source": "auto",
+      "sample": "pan.baidu.com/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "pan.baidu.com"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ]
+    },
+    {
+      "id": "bilibili",
+      "name": "哔哩哔哩",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.BilibiliLink",
+      "source": "override",
+      "sample": "b23.tv/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "b23.tv",
+            "bili2233.cn"
+          ],
+          "pathPrefix": "/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "bilibili.com",
+            "m.bilibili.com",
+            "www.bilibili.com"
+          ],
+          "pathPrefix": "/opus/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "bilibili.com",
+            "m.bilibili.com",
+            "www.bilibili.com"
+          ],
+          "pathPrefix": "/video/"
+        }
+      ],
+      "overrideReason": "前三条可由自动解析覆盖；第四条 opus 正则把点号双重转义（\\\\.），自动解析会跳过。这里显式合并 video/opus 与两条短链域名。",
+      "autoMatchedPatterns": 3,
+      "skippedPatterns": [
+        {
+          "pattern": "^https?://([a-z0-9-]+\\\\.)?bilibili\\\\.com/opus/",
+          "reason": "主机正则含不支持的语法：["
+        }
+      ]
+    },
+    {
+      "id": "c139",
+      "name": "139 云盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.C139Link",
+      "source": "override",
+      "sample": "yun.139.com/shareweb/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "yun.139.com"
+          ],
+          "pathPrefix": "/shareweb/"
+        }
+      ],
+      "overrideReason": "第二条 match（/\\*[^\\s]{1,64}:/）不是域名 URL 正则；保留 shareweb 入口。",
+      "autoMatchedPatterns": 1,
+      "skippedPatterns": [
+        {
+          "pattern": "/\\*[^\\s]{1,64}:/",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        }
+      ]
+    },
+    {
+      "id": "douyin",
+      "name": "抖音",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.DouyinLink",
+      "source": "override",
+      "sample": "jx.douyin.com/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "jx.douyin.com",
+            "v.douyin.com"
+          ],
+          "pathPrefix": "/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "jingxuan.douyin.com"
+          ],
+          "pathPrefix": "/m/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "douyin.com",
+            "www.douyin.com"
+          ],
+          "pathPrefix": "/note/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "iesdouyin.com",
+            "m.douyin.com",
+            "www.iesdouyin.com"
+          ],
+          "pathPrefix": "/share/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "douyin.com",
+            "www.douyin.com"
+          ],
+          "pathPrefix": "/video/"
+        }
+      ],
+      "overrideReason": "路径含字符类、数字量词和 query 条件，无法转成字面量 pathPrefix；覆盖短链、video/note、share 与 jingxuan 的稳定入口，modal_id query 链接不在此轮系统直开范围。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "^https?://v\\.douyin\\.com/[A-Za-z0-9_\\-]+",
+          "reason": "路径前缀含非字面量字符：/[A-Za-z0-9_\\-]+"
+        },
+        {
+          "pattern": "^https?://jx\\.douyin\\.com/[A-Za-z0-9_\\-]+",
+          "reason": "路径前缀含非字面量字符：/[A-Za-z0-9_\\-]+"
+        },
+        {
+          "pattern": "^https?://(www\\.)?douyin\\.com/(video|note)/\\d{10,}",
+          "reason": "路径前缀含非字面量字符：/(video|note)/\\d{10,}"
+        },
+        {
+          "pattern": "^https?://(www\\.)?douyin\\.com/[^\\s]*[?&]modal_id=\\d{10,}",
+          "reason": "路径前缀含非字面量字符：/[^\\s]*[?&]modal_id=\\d{10,}"
+        },
+        {
+          "pattern": "^https?://(www\\.)?iesdouyin\\.com/share/(slides|video|note)/\\d{10,}",
+          "reason": "路径前缀含非字面量字符：/share/(slides|video|note)/\\d{10,}"
+        },
+        {
+          "pattern": "^https?://m\\.douyin\\.com/share/(slides|video|note)/\\d{10,}",
+          "reason": "路径前缀含非字面量字符：/share/(slides|video|note)/\\d{10,}"
+        },
+        {
+          "pattern": "^https?://jingxuan\\.douyin\\.com/m/(slides|video|note)/\\d{10,}",
+          "reason": "路径前缀含非字面量字符：/m/(slides|video|note)/\\d{10,}"
+        }
+      ]
+    },
+    {
+      "id": "guangya",
+      "name": "光鸭云盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.GuangyaLink",
+      "source": "auto",
+      "sample": "guangyapan.com/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "*.guangyapan.com",
+            "guangyapan.com"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ]
+    },
+    {
+      "id": "ilanzou",
+      "name": "蓝奏云优享版",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.IlanzouLink",
+      "source": "override",
+      "sample": "ilanzou.cn/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "*.ilanzou.cn",
+            "*.ilanzou.com",
+            "*.ilanzou.net",
+            "*.ilanzou.org",
+            "ilanzou.cn",
+            "ilanzou.com",
+            "ilanzou.net",
+            "ilanzou.org"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ],
+      "overrideReason": "match 没有协议与起始锚点，自动解析只处理 ^https?:// 形态。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "(?:^|[/.])ilanzou\\.(?:com|net|org|cn)/s/",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        }
+      ]
+    },
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.InstagramLink",
+      "source": "override",
+      "sample": "instagr.am/p/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "instagr.am",
+            "www.instagr.am"
+          ],
+          "pathPrefix": "/p/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "instagram.com",
+            "www.instagram.com"
+          ],
+          "pathPrefix": "/p/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "instagr.am",
+            "www.instagr.am"
+          ],
+          "pathPrefix": "/reel/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "instagram.com",
+            "www.instagram.com"
+          ],
+          "pathPrefix": "/reel/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "instagram.com",
+            "www.instagram.com"
+          ],
+          "pathPrefix": "/reels/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "instagr.am",
+            "www.instagr.am"
+          ],
+          "pathPrefix": "/tv/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "instagram.com",
+            "www.instagram.com"
+          ],
+          "pathPrefix": "/tv/"
+        }
+      ],
+      "overrideReason": "match 含可选语言前缀和内容类型并列，pathPrefix 无法表达可选语言段；覆盖常见 p/reel/reels/tv 与 instagr.am 短域，带语言前缀的链接不在此轮系统直开范围。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "^https?://(?:www\\.)?instagram\\.com/(?:[A-Za-z]{2}(?:-[A-Za-z]{2,4})?/)?(?:p|reel|reels|tv)/[\\w-]+",
+          "reason": "路径前缀含非字面量字符：/(?:[A-Za-z]{2}(?:-[A-Za-z]{2,4})?/)?(?:p|reel|reels|tv)/[\\w-]+"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?instagr\\.am/(?:p|reel|tv)/[\\w-]+",
+          "reason": "路径前缀含非字面量字符：/(?:p|reel|tv)/[\\w-]+"
+        }
+      ]
+    },
+    {
+      "id": "kuaishou",
+      "name": "快手",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.KuaishouLink",
+      "source": "override",
+      "sample": "v.kuaishou.com/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "v.kuaishou.com"
+          ],
+          "pathPrefix": "/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "kuaishou.com",
+            "www.kuaishou.com"
+          ],
+          "pathPrefix": "/f/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "chenzhongtech.com",
+            "v.m.chenzhongtech.com"
+          ],
+          "pathPrefix": "/fw/long-video/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "kuaishou.com",
+            "www.kuaishou.com"
+          ],
+          "pathPrefix": "/fw/long-video/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "chenzhongtech.com",
+            "v.m.chenzhongtech.com"
+          ],
+          "pathPrefix": "/fw/photo/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "kuaishou.com",
+            "www.kuaishou.com"
+          ],
+          "pathPrefix": "/fw/photo/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "kuaishou.com",
+            "www.kuaishou.com"
+          ],
+          "pathPrefix": "/short-video/"
+        }
+      ],
+      "overrideReason": "短链 ID 字符类与多个路径并列无法用 pathPrefix 表达；覆盖短链、主站与 chenzhongtech 的稳定路径入口。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "^https?://v\\.kuaishou\\.com/[A-Za-z\\d._?%&+\\-=/#]+",
+          "reason": "路径前缀含非字面量字符：/[A-Za-z\\d._?%&+\\-=/#]+"
+        },
+        {
+          "pattern": "^https?://(www\\.)?kuaishou\\.com/(short-video|fw/photo|fw/long-video)/[A-Za-z\\d]+",
+          "reason": "路径前缀含非字面量字符：/(short-video|fw/photo|fw/long-video)/[A-Za-z\\d]+"
+        },
+        {
+          "pattern": "^https?://(www\\.)?kuaishou\\.com/f/[A-Za-z\\d]+",
+          "reason": "路径前缀含非字面量字符：/f/[A-Za-z\\d]+"
+        },
+        {
+          "pattern": "^https?://(v\\.m\\.)?chenzhongtech\\.com/fw/(photo|long-video)/[A-Za-z\\d]+",
+          "reason": "路径前缀含非字面量字符：/fw/(photo|long-video)/[A-Za-z\\d]+"
+        }
+      ]
+    },
+    {
+      "id": "lanzou",
+      "name": "蓝奏云",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.LanzouLink",
+      "source": "override",
+      "sample": "lansou.cn/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "*.lansou.cn",
+            "*.lansou.com",
+            "*.lansou.net",
+            "*.lansou.org",
+            "*.lansox.cn",
+            "*.lansox.com",
+            "*.lansox.net",
+            "*.lansox.org",
+            "*.lanzn.cn",
+            "*.lanzn.com",
+            "*.lanzn.net",
+            "*.lanzn.org",
+            "*.lanzou.cn",
+            "*.lanzou.com",
+            "*.lanzou.net",
+            "*.lanzou.org",
+            "*.lanzoua.cn",
+            "*.lanzoua.com",
+            "*.lanzoua.net",
+            "*.lanzoua.org",
+            "*.lanzoub.cn",
+            "*.lanzoub.com",
+            "*.lanzoub.net",
+            "*.lanzoub.org",
+            "*.lanzouc.cn",
+            "*.lanzouc.com",
+            "*.lanzouc.net",
+            "*.lanzouc.org",
+            "*.lanzoud.cn",
+            "*.lanzoud.com",
+            "*.lanzoud.net",
+            "*.lanzoud.org",
+            "*.lanzoue.cn",
+            "*.lanzoue.com",
+            "*.lanzoue.net",
+            "*.lanzoue.org",
+            "*.lanzouf.cn",
+            "*.lanzouf.com",
+            "*.lanzouf.net",
+            "*.lanzouf.org",
+            "*.lanzoug.cn",
+            "*.lanzoug.com",
+            "*.lanzoug.net",
+            "*.lanzoug.org",
+            "*.lanzouh.cn",
+            "*.lanzouh.com",
+            "*.lanzouh.net",
+            "*.lanzouh.org",
+            "*.lanzoui.cn",
+            "*.lanzoui.com",
+            "*.lanzoui.net",
+            "*.lanzoui.org",
+            "*.lanzouj.cn",
+            "*.lanzouj.com",
+            "*.lanzouj.net",
+            "*.lanzouj.org",
+            "*.lanzouk.cn",
+            "*.lanzouk.com",
+            "*.lanzouk.net",
+            "*.lanzouk.org",
+            "*.lanzoul.cn",
+            "*.lanzoul.com",
+            "*.lanzoul.net",
+            "*.lanzoul.org",
+            "*.lanzoum.cn",
+            "*.lanzoum.com",
+            "*.lanzoum.net",
+            "*.lanzoum.org",
+            "*.lanzoun.cn",
+            "*.lanzoun.com",
+            "*.lanzoun.net",
+            "*.lanzoun.org",
+            "*.lanzouo.cn",
+            "*.lanzouo.com",
+            "*.lanzouo.net",
+            "*.lanzouo.org",
+            "*.lanzoup.cn",
+            "*.lanzoup.com",
+            "*.lanzoup.net",
+            "*.lanzoup.org",
+            "*.lanzouq.cn",
+            "*.lanzouq.com",
+            "*.lanzouq.net",
+            "*.lanzouq.org",
+            "*.lanzour.cn",
+            "*.lanzour.com",
+            "*.lanzour.net",
+            "*.lanzour.org",
+            "*.lanzous.cn",
+            "*.lanzous.com",
+            "*.lanzous.net",
+            "*.lanzous.org",
+            "*.lanzout.cn",
+            "*.lanzout.com",
+            "*.lanzout.net",
+            "*.lanzout.org",
+            "*.lanzouu.cn",
+            "*.lanzouu.com",
+            "*.lanzouu.net",
+            "*.lanzouu.org",
+            "*.lanzouv.cn",
+            "*.lanzouv.com",
+            "*.lanzouv.net",
+            "*.lanzouv.org",
+            "*.lanzouw.cn",
+            "*.lanzouw.com",
+            "*.lanzouw.net",
+            "*.lanzouw.org",
+            "*.lanzoux.cn",
+            "*.lanzoux.com",
+            "*.lanzoux.net",
+            "*.lanzoux.org",
+            "*.lanzouy.cn",
+            "*.lanzouy.com",
+            "*.lanzouy.net",
+            "*.lanzouy.org",
+            "*.lanzouz.cn",
+            "*.lanzouz.com",
+            "*.lanzouz.net",
+            "*.lanzouz.org",
+            "*.lanzox.cn",
+            "*.lanzox.com",
+            "*.lanzox.net",
+            "*.lanzox.org",
+            "lansou.cn",
+            "lansou.com",
+            "lansou.net",
+            "lansou.org",
+            "lansox.cn",
+            "lansox.com",
+            "lansox.net",
+            "lansox.org",
+            "lanzn.cn",
+            "lanzn.com",
+            "lanzn.net",
+            "lanzn.org",
+            "lanzou.cn",
+            "lanzou.com",
+            "lanzou.net",
+            "lanzou.org",
+            "lanzoua.cn",
+            "lanzoua.com",
+            "lanzoua.net",
+            "lanzoua.org",
+            "lanzoub.cn",
+            "lanzoub.com",
+            "lanzoub.net",
+            "lanzoub.org",
+            "lanzouc.cn",
+            "lanzouc.com",
+            "lanzouc.net",
+            "lanzouc.org",
+            "lanzoud.cn",
+            "lanzoud.com",
+            "lanzoud.net",
+            "lanzoud.org",
+            "lanzoue.cn",
+            "lanzoue.com",
+            "lanzoue.net",
+            "lanzoue.org",
+            "lanzouf.cn",
+            "lanzouf.com",
+            "lanzouf.net",
+            "lanzouf.org",
+            "lanzoug.cn",
+            "lanzoug.com",
+            "lanzoug.net",
+            "lanzoug.org",
+            "lanzouh.cn",
+            "lanzouh.com",
+            "lanzouh.net",
+            "lanzouh.org",
+            "lanzoui.cn",
+            "lanzoui.com",
+            "lanzoui.net",
+            "lanzoui.org",
+            "lanzouj.cn",
+            "lanzouj.com",
+            "lanzouj.net",
+            "lanzouj.org",
+            "lanzouk.cn",
+            "lanzouk.com",
+            "lanzouk.net",
+            "lanzouk.org",
+            "lanzoul.cn",
+            "lanzoul.com",
+            "lanzoul.net",
+            "lanzoul.org",
+            "lanzoum.cn",
+            "lanzoum.com",
+            "lanzoum.net",
+            "lanzoum.org",
+            "lanzoun.cn",
+            "lanzoun.com",
+            "lanzoun.net",
+            "lanzoun.org",
+            "lanzouo.cn",
+            "lanzouo.com",
+            "lanzouo.net",
+            "lanzouo.org",
+            "lanzoup.cn",
+            "lanzoup.com",
+            "lanzoup.net",
+            "lanzoup.org",
+            "lanzouq.cn",
+            "lanzouq.com",
+            "lanzouq.net",
+            "lanzouq.org",
+            "lanzour.cn",
+            "lanzour.com",
+            "lanzour.net",
+            "lanzour.org",
+            "lanzous.cn",
+            "lanzous.com",
+            "lanzous.net",
+            "lanzous.org",
+            "lanzout.cn",
+            "lanzout.com",
+            "lanzout.net",
+            "lanzout.org",
+            "lanzouu.cn",
+            "lanzouu.com",
+            "lanzouu.net",
+            "lanzouu.org",
+            "lanzouv.cn",
+            "lanzouv.com",
+            "lanzouv.net",
+            "lanzouv.org",
+            "lanzouw.cn",
+            "lanzouw.com",
+            "lanzouw.net",
+            "lanzouw.org",
+            "lanzoux.cn",
+            "lanzoux.com",
+            "lanzoux.net",
+            "lanzoux.org",
+            "lanzouy.cn",
+            "lanzouy.com",
+            "lanzouy.net",
+            "lanzouy.org",
+            "lanzouz.cn",
+            "lanzouz.com",
+            "lanzouz.net",
+            "lanzouz.org",
+            "lanzox.cn",
+            "lanzox.com",
+            "lanzox.net",
+            "lanzox.org"
+          ],
+          "pathPrefix": "/"
+        }
+      ],
+      "overrideReason": "match 没有协议与起始锚点，且域名族由字符类生成 31 个二级标签 × 4 个 TLD；手工枚举全部裸域与子域通配。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "(?:^|[/.])(?:lanzou[a-z]?|lan[zs]o[ux]|lanzn)\\.(?:com|net|org|cn)/",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        }
+      ]
+    },
+    {
+      "id": "pan115",
+      "name": "115 网盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.Pan115Link",
+      "source": "override",
+      "sample": "115.com/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "115.com",
+            "115cdn.com",
+            "115rc.com"
+          ],
+          "pathPrefix": "/s/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "115.com",
+            "115cdn.com",
+            "115rc.com"
+          ],
+          "pathPrefix": "/sw"
+        }
+      ],
+      "overrideReason": "match 未锚定协议，且主机/路径含可选并列与长度量词；按现有 115 主域族的 /s/ 与 /sw 入口覆盖。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "115(?:cdn|rc)?\\.com/s/sw",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        },
+        {
+          "pattern": "115(?:cdn|rc)?\\.com/sw[^\\s/]{8,}-",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        }
+      ]
+    },
+    {
+      "id": "pan123",
+      "name": "123 云盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.Pan123Link",
+      "source": "override",
+      "sample": "share.123pan.cn/123pan/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "*.share.123pan.cn",
+            "share.123pan.cn"
+          ],
+          "pathPrefix": "/123pan/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "*.123865.com",
+            "*.123pan.cn",
+            "*.123pan.com",
+            "123865.com",
+            "123pan.cn",
+            "123pan.com"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ],
+      "overrideReason": "match 未锚定协议，且 api/srr?sk= 是站内接口片段而非可注册链接；覆盖 123pan/123865 的 /s/ 与 share 子域的 /123pan/。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "123(?:865|pan)\\.(?:com|cn)/s/",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        },
+        {
+          "pattern": "share\\.123pan\\.cn/123pan/",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        },
+        {
+          "pattern": "api/srr\\?sk=",
+          "reason": "未以 ^https?://（或单一协议）锚定"
+        }
+      ]
+    },
+    {
+      "id": "pixiv",
+      "name": "Pixiv",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.PixivLink",
+      "source": "override",
+      "sample": "pixiv.net/artworks/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "pixiv.net",
+            "www.pixiv.net"
+          ],
+          "pathPrefix": "/artworks/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "pixiv.net",
+            "www.pixiv.net"
+          ],
+          "pathPrefix": "/i/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "pixiv.net",
+            "www.pixiv.net"
+          ],
+          "pathPrefix": "/member_illust.php"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "pixiv.net",
+            "www.pixiv.net"
+          ],
+          "pathPrefix": "/novel/"
+        }
+      ],
+      "overrideReason": "match 含可选语言前缀、数字捕获组与 query 条件；覆盖常见 artworks、/i/、novel 与 member_illust.php，带语言前缀的链接不在此轮系统直开范围。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "^https?://(?:www\\.)?pixiv\\.net/(?:[a-z]{2}/)?artworks/(\\d+)",
+          "reason": "路径前缀含非字面量字符：/(?:[a-z]{2}/)?artworks/(\\d+)"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?pixiv\\.net/i/(\\d+)",
+          "reason": "路径前缀含非字面量字符：/i/(\\d+)"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?pixiv\\.net/member_illust\\.php\\?[^\\s]*illust_id=(\\d+)",
+          "reason": "路径前缀含非字面量字符：/member_illust\\.php\\?[^\\s]*illust_id=(\\d+)"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?pixiv\\.net/(?:[a-z]{2}/)?novel/",
+          "reason": "路径前缀含非字面量字符：/(?:[a-z]{2}/)?novel/"
+        }
+      ]
+    },
+    {
+      "id": "quark",
+      "name": "夸克网盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.QuarkLink",
+      "source": "auto",
+      "sample": "drive.quark.cn/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "drive.quark.cn",
+            "pan.quark.cn"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ]
+    },
+    {
+      "id": "twitter",
+      "name": "X（推特）",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.TwitterLink",
+      "source": "override",
+      "sample": "mobile.twitter.com/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "mobile.twitter.com",
+            "mobile.x.com",
+            "twitter.com",
+            "www.twitter.com",
+            "www.x.com",
+            "x.com"
+          ],
+          "pathPrefix": "/"
+        }
+      ],
+      "overrideReason": "match 中用户名位于 /status 之前且使用字符类/数字量词，pathPrefix 无法表达；手工按 x/twitter 及其 www/mobile 主机接管，具体链接仍由插件 match 校验。",
+      "autoMatchedPatterns": 0,
+      "skippedPatterns": [
+        {
+          "pattern": "^https?://(?:www\\.|mobile\\.)?(?:x|twitter)\\.com/[^\\s/]+/status(?:es)?/\\d+",
+          "reason": "路径前缀含非字面量字符：/[^\\s/]+/status(?:es)?/\\d+"
+        },
+        {
+          "pattern": "^https?://(?:www\\.|mobile\\.)?(?:x|twitter)\\.com/i/(?:web/)?status/\\d+",
+          "reason": "路径前缀含非字面量字符：/i/(?:web/)?status/\\d+"
+        }
+      ]
+    },
+    {
+      "id": "uc",
+      "name": "UC 网盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.UcLink",
+      "source": "auto",
+      "sample": "drive.uc.cn/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "drive.uc.cn"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ]
+    },
+    {
+      "id": "wechat-mp",
+      "name": "微信公众号",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.WechatMpLink",
+      "source": "auto",
+      "sample": "mp.weixin.qq.com/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "mp.weixin.qq.com"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ]
+    },
+    {
+      "id": "weibo",
+      "name": "微博",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.WeiboLink",
+      "source": "auto",
+      "sample": "h5.video.weibo.com/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "h5.video.weibo.com"
+          ],
+          "pathPrefix": "/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "m.weibo.cn",
+            "m.weibo.com",
+            "weibo.cn",
+            "weibo.com",
+            "www.weibo.cn",
+            "www.weibo.com"
+          ],
+          "pathPrefix": "/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "t.cn"
+          ],
+          "pathPrefix": "/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "video.weibo.com"
+          ],
+          "pathPrefix": "/"
+        }
+      ]
+    },
+    {
+      "id": "xiaohongshu",
+      "name": "小红书",
+      "type": "media",
+      "alias": "com.mustard.app.link.plugin.XiaohongshuLink",
+      "source": "auto",
+      "sample": "www.xiaohongshu.com/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "www.xiaohongshu.com",
+            "xiaohongshu.com"
+          ],
+          "pathPrefix": "/"
+        },
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "xhslink.com"
+          ],
+          "pathPrefix": "/"
+        }
+      ]
+    },
+    {
+      "id": "xunlei",
+      "name": "迅雷网盘",
+      "type": "drive",
+      "alias": "com.mustard.app.link.plugin.XunleiLink",
+      "source": "auto",
+      "sample": "pan.xunlei.com/s/",
+      "rules": [
+        {
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "hosts": [
+            "pan.xunlei.com"
+          ],
+          "pathPrefix": "/s/"
+        }
+      ]
+    }
+  ]
+}

@@ -69,6 +69,7 @@ import com.mustard.app.data.network.video.VideoParseException
 import com.mustard.app.data.network.video.VideoParseResult
 import com.mustard.app.data.network.video.VideoPlatform
 import com.mustard.app.data.network.video.userMessage
+import com.mustard.app.data.notify.LiveUpdateNotifier
 import com.mustard.app.data.update.UpdateChecker
 import com.mustard.app.data.repository.BaiduAccountRepository
 import com.mustard.app.data.repository.BaiduResolveRepository
@@ -207,8 +208,21 @@ class ResolveViewModel(
     private val parseHistoryDao: ParseHistoryDao? = null
 ) : ViewModel() {
 
-    var uiState by mutableStateOf<ResolveUiState>(ResolveUiState.Idle)
-        private set
+    private var _uiState by mutableStateOf<ResolveUiState>(ResolveUiState.Idle)
+
+    /**
+     * 统一在状态出口收尾实时活动通知：解析入口只负责开始，成功/失败/取消都在这里收口，
+     * 避免在几十个 `uiState = ...` 分支逐个埋点，也不改动原有解析流程。
+     */
+    var uiState: ResolveUiState
+        get() = _uiState
+        private set(value) {
+            _uiState = value
+            onResolveUiStateChanged(value)
+        }
+
+    /** 是否有一轮由用户入口发起的解析正在进行（目录导航/分页加载不触发通知） */
+    private var liveParseActive = false
 
     /**
      * 游客模式：本次解析没有携带任何登录凭据（列目录可用，下载/转存需登录）。
@@ -1209,6 +1223,50 @@ class ResolveViewModel(
         SnackbarController.show(line)
     }
 
+    /** 解析入口触发：发出实时活动「解析中」（仅 Android 16+ 且系统允许时由 notifier 实际发出）。 */
+    private fun beginLiveParse() {
+        liveParseActive = true
+        LiveUpdateNotifier.startParse()
+    }
+
+    /** 一轮解析进入终态：把「解析中」更新为成功/失败结果，并结束 ongoing。 */
+    private fun finishLiveParse(success: Boolean, detail: String) {
+        if (!liveParseActive) return
+        liveParseActive = false
+        LiveUpdateNotifier.finishParse(success, detail)
+    }
+
+    private fun cancelLiveParse() {
+        if (!liveParseActive) return
+        liveParseActive = false
+        LiveUpdateNotifier.cancelParse()
+    }
+
+    /**
+     * 解析相关状态出口集中处理：只有由 [beginLiveParse] 开启的解析才消费终态；
+     * 目录加载/分页/时间回填等后续状态变化因 [liveParseActive] 已为 false 而忽略。
+     */
+    private fun onResolveUiStateChanged(state: ResolveUiState) {
+        if (!liveParseActive) return
+        when (state) {
+            ResolveUiState.Loading -> Unit
+            is ResolveUiState.Video -> finishLiveParse(true, state.result.title)
+            is ResolveUiState.Detail -> finishLiveParse(
+                true,
+                state.session.title.ifBlank {
+                    AppStrings.get(R.string.parse_notif_found_count, state.files.size)
+                }
+            )
+            is ResolveUiState.Error -> finishLiveParse(false, state.message)
+            ResolveUiState.Idle -> cancelLiveParse()
+        }
+    }
+
+    override fun onCleared() {
+        cancelLiveParse()
+        super.onCleared()
+    }
+
     /**
      * 视频解析入口：识别到视频链接就走视频流程，识别不到则原样退回网盘/GitHub 解析。
      * 这样 UI 三条入口（手动输入 / 深链接 / 主页快捷方式）都只需无条件调用本方法。
@@ -1227,6 +1285,7 @@ class ResolveViewModel(
         currentVideoLink = link.url
         // 视频结果不涉及网盘会话与凭证，因此**不设置** currentPlatform（那是网盘枚举）。
         // 需要展示「当前平台」文案时，UI 直接用 result.platform.displayName。
+        beginLiveParse()
         viewModelScope.launch {
             uiState = ResolveUiState.Loading
             // 解析**之前**先查一次历史：这条链接解析过，成功提示就走「重复解析」两行版
@@ -1278,11 +1337,31 @@ class ResolveViewModel(
     }
 
     /**
+     * 媒体解析平台枚举 → 对应插件 id（下载线程设置按 `download_threads_<插件 id>` 保存）。
+     *
+     * 枚举名是全大写，且 `XHS` / `WECHAT_MP` 与插件 id `xiaohongshu` / `wechat-mp` 不同，
+     * 所以不能直接用 `result.platform.name`。
+     */
+    private fun videoDownloadPlatform(platform: VideoPlatform): String = when (platform) {
+        VideoPlatform.DOUYIN -> "douyin"
+        VideoPlatform.XHS -> "xiaohongshu"
+        VideoPlatform.KUAISHOU -> "kuaishou"
+        VideoPlatform.WEIBO -> "weibo"
+        VideoPlatform.ACFUN -> "acfun"
+        VideoPlatform.BILIBILI -> "bilibili"
+        VideoPlatform.PIXIV -> "pixiv"
+        VideoPlatform.WECHAT_MP -> "wechat-mp"
+        VideoPlatform.INSTAGRAM -> "instagram"
+        VideoPlatform.TWITTER -> "twitter"
+    }
+
+    /**
      * 下载单个视频媒体。
      * HLS 无需特殊处理：[DownloadManager] 按 URL 是否含 `.m3u8` 自动走 HLS 路径。
      */
     fun downloadVideoMedia(media: VideoMedia) {
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
+        val platform = videoDownloadPlatform(result.platform)
         viewModelScope.launch {
             val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
             val name = media.fileName.ifBlank { videoMediaFileName(result.title, index, media.kind) }
@@ -1294,7 +1373,7 @@ class ResolveViewModel(
                     fileName = name,
                     headers = media.headers,
                     size = media.size,
-                    platform = DownloadPlatform.VIDEO,
+                    platform = platform,
                     // B站 DASH 高清是音视频分离的两路流：带上音轨地址，由下载器下完两轨再合轨
                     mergeAudioUrl = media.audioUrl,
                     mergeAudioHeaders = media.audioHeaders,
@@ -1329,6 +1408,7 @@ class ResolveViewModel(
     fun downloadVideoMedias(medias: List<VideoMedia>) {
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
         if (medias.isEmpty()) return
+        val platform = videoDownloadPlatform(result.platform)
         val useFolder = medias.size > 1 && batchFolderProvider()
         val folder = if (useFolder) {
             if (detailedNamingProvider()) {
@@ -1371,7 +1451,7 @@ class ResolveViewModel(
                         fileName = names[i],
                         headers = media.headers,
                         size = media.size,
-                        platform = DownloadPlatform.VIDEO,
+                        platform = platform,
                         // B站 DASH 分轨：音轨一起交给下载器合轨（与逐条下载保持一致，
                         // 少了这个「全部下载」会下出一个没有声音的视频）
                         mergeAudioUrl = media.audioUrl,
@@ -1412,6 +1492,7 @@ class ResolveViewModel(
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
         if (media.kind != VideoMediaKind.VIDEO) return
         if (media.url.isBlank() && media.audioUrl.isBlank()) return
+        val platform = videoDownloadPlatform(result.platform)
         val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
         val name = videoAudioFileName(result.title, media.fileName, index)
         viewModelScope.launch {
@@ -1422,7 +1503,7 @@ class ResolveViewModel(
                         url = media.audioUrl,
                         fileName = name,
                         headers = media.audioHeaders,
-                        platform = DownloadPlatform.VIDEO
+                        platform = platform
                     )
                 } else {
                     // 没有独立音轨：先说清楚会「下完整段视频再抽」，否则用户看到任务体积与视频一样，
@@ -1433,7 +1514,7 @@ class ResolveViewModel(
                         fileName = name,
                         headers = media.headers,
                         size = media.size,
-                        platform = DownloadPlatform.VIDEO,
+                        platform = platform,
                         audioOnly = true
                     )
                 }
@@ -1486,6 +1567,7 @@ class ResolveViewModel(
             startGitHubResolve(github)
             return
         }
+        beginLiveParse()
         viewModelScope.launch {
             uiState = ResolveUiState.Loading
             // 口令兜底（既不是分享链接、也不是 GitHub 链接）：
@@ -1698,6 +1780,8 @@ class ResolveViewModel(
         githubBadges = emptyMap()
         dirStack.clear()
         pathNames = emptyList()
+        // 仓库/账号是真正需要网络解析的入口；直链只弹下载确认框，不开启解析通知。
+        if (linkType !is GitHubLinkType.DirectFile) beginLiveParse()
         viewModelScope.launch {
             uiState = ResolveUiState.Loading
             when (linkType) {

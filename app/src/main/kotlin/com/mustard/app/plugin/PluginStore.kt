@@ -2,6 +2,7 @@ package com.mustard.app.plugin
 
 import android.content.Context
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipInputStream
 
@@ -154,7 +155,38 @@ object PluginStore {
         }
 
         cache[manifest.id] = manifest
+        // 分享链接的系统直开开关按已安装插件生成：新装插件默认开，立刻把 manifest alias 打开。
+        refreshLinkOpenComponents()
         manifest
+    }
+
+    /**
+     * 只读取包内最终的 `plugin.json` 并解析清单，不落盘、不安装。
+     *
+     * 供「从文件安装」在真正写入前判断是否 `-devN`，以便测试版开关关闭时先弹确认框。
+     * 与 [install] 一样按 zip 条目顺序取最后一个根目录 `plugin.json`，避免重复条目造成预览与安装不一致。
+     * 读取失败直接返回失败，调用方据此停止安装（未知清单不放行）。
+     */
+    fun inspect(bytes: ByteArray): Result<PluginManifest> = runCatching {
+        var text: String? = null
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory || entry.name != "plugin.json") continue
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val n = zip.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    require(total <= MAX_FILE) { "plugin.json 超过 512KB" }
+                    out.write(buf, 0, n)
+                }
+                text = out.toByteArray().toString(Charsets.UTF_8)
+            }
+        }
+        PluginManifest.parse(requireNotNull(text) { "缺少 plugin.json" })
     }
 
     /**
@@ -180,7 +212,16 @@ object PluginStore {
         cache.remove(id)
         // 来源记录跟着插件走：重装后来源重新判定，避免旧来源「继承」给新包
         appContext?.let { PluginOrigin.forget(it, id) }
-        return File(base, id).deleteRecursively()
+        val removed = File(base, id).deleteRecursively()
+        // 卸载后马上关掉该插件对应的 alias，否则清单项还停在上次启用状态。
+        refreshLinkOpenComponents()
+        return removed
+    }
+
+    /** 插件安装 / 卸载后立即对齐链接唤起组件；初始化之前静默跳过，绝不影响插件操作。 */
+    private fun refreshLinkOpenComponents() {
+        val ctx = appContext ?: return
+        runCatching { com.mustard.app.util.LinkOpener.syncAll(ctx) }
     }
 
     /**
