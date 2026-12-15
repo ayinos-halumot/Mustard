@@ -318,11 +318,21 @@ object PluginRepo {
         MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
     private fun httpBytes(url: String): ByteArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
+        // 索引/包都走这里：raw.githubusercontent 会给 index.json 发 cache-control: max-age=300，
+        // 客户端（或中间层）拿到的是 5 分钟内的旧索引 —— 表现为刚发新版，应用里「检查更新」还报已是最新。
+        // 处理：禁缓存 + no-cache 头 + 用时间戳做 cache-buster。
+        val busted = if (url.contains("raw.githubusercontent.com") || url.contains("githubusercontent.com")) {
+            val sep = if (url.contains("?")) "&" else "?"
+            url + sep + "_t=" + System.currentTimeMillis()
+        } else url
+        val conn = URL(busted).openConnection() as HttpURLConnection
+        conn.useCaches = false
         conn.connectTimeout = 15_000
         conn.readTimeout = 30_000
         conn.instanceFollowRedirects = true
-        conn.setRequestProperty("User-Agent", "Mustard/2.0")
+        conn.setRequestProperty("User-Agent", "Mustard/2.1")
+        conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+        conn.setRequestProperty("Pragma", "no-cache")
         return try {
             require(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
             conn.inputStream.use { input ->
