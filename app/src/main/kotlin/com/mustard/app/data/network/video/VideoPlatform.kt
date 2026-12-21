@@ -143,7 +143,10 @@ enum class VideoPlatform(
      * **免登录**（公开帖子走 syndication 接口）；受保护/敏感内容需要登录，本平台不提供登录入口，
      * 遇到时如实报错。图片取原图、视频/GIF 取最高码率 mp4。
      */
-    TWITTER(R.string.vm_video_platform_x);
+    TWITTER(R.string.vm_video_platform_x),
+
+    /** 小黑盒：BBS 帖子（图文/视频），插件通过 link/tree 接口取数据。 */
+    XIAOHEIHE(R.string.vm_video_platform_xiaoheihe);
 
     /** 展示名 */
     val displayName: String

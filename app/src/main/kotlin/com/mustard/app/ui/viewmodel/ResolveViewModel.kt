@@ -1364,6 +1364,7 @@ class ResolveViewModel(
         VideoPlatform.WECHAT_MP -> "wechat-mp"
         VideoPlatform.INSTAGRAM -> "instagram"
         VideoPlatform.TWITTER -> "twitter"
+        VideoPlatform.XIAOHEIHE -> "xiaoheihe"
     }
 
     /**

@@ -239,4 +239,5 @@
     <string name="vm_video_benefit_instagram">Les images et les vidéos ordinaires fonctionnent sans connexion ; la connexion ne sert qu\'aux contenus réservés ou avec limite d\'âge. Utilisez un compte secondaire et une fréquence faible pour éviter les contrôles de compte.</string>
     <string name="vm_video_benefit_bilibili">La connexion permet une meilleure résolution ; sans connexion, vous n\'obtenez qu\'un fichier unique de très basse qualité.</string>
     <string name="vm_video_benefit_pixiv">Sans connexion, seules certaines œuvres publiques sont disponibles ; collez le cookie de votre navigateur pour analyser toutes les œuvres (y compris R18 et les œuvres restreintes).</string>
+    <string name="vm_video_platform_xiaoheihe">Xiaoheihe</string>
 </resources>

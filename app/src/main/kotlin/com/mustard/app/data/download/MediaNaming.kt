@@ -55,6 +55,7 @@ object MediaNaming {
         VideoPlatform.WECHAT_MP -> "wx"
         VideoPlatform.INSTAGRAM -> "ig"
         VideoPlatform.TWITTER -> "x"
+        VideoPlatform.XIAOHEIHE -> "xhh"
     }
 
     /** 类型段（英文）：动图单独算 motion，其余按媒体类型 */
