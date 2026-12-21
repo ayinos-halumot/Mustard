@@ -239,7 +239,7 @@ class SettingsRepository(context: Context) {
      * ★ 这里只存开关值，运行态由 `DiagnosticLog` 自己缓存（改完立刻生效，不必重启）。
      */
     var diagnosticMode: Boolean
-        get() = prefs.getBoolean("diagnostic_mode", false)
+        get() = prefs.getBoolean("diagnostic_mode", true)
         set(value) {
             prefs.edit().putBoolean("diagnostic_mode", value).apply()
         }
