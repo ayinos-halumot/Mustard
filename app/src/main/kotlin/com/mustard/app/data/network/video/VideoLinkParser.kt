@@ -30,7 +30,10 @@ data class DetectedVideoLink(
     val kind: String,
     val id: String,
     val url: String,
-    val isShortLink: Boolean = false
+    val isShortLink: Boolean = false,
+    /** 由插件 match 识别（platform == PLUGIN）时：命中的插件 id / 显示名 */
+    val pluginId: String = "",
+    val pluginName: String = ""
 )
 
 /**
@@ -195,19 +198,6 @@ object VideoLinkParser {
         Rule(
             VideoPlatform.TWITTER, "tweet",
             Regex("""(?:x|twitter)\.com/i/(?:web/)?status/(\d{5,25})""", RegexOption.IGNORE_CASE)
-        ),
-        // ---------- 小黑盒 ----------
-        Rule(
-            VideoPlatform.XIAOHEIHE, "share",
-            Regex("""api\.xiaoheihe\.cn/v3/bbs/app/api/web/share\?[^\s"'<>]*\blink_id=([0-9a-zA-Z]+)""", RegexOption.IGNORE_CASE)
-        ),
-        Rule(
-            VideoPlatform.XIAOHEIHE, "share",
-            Regex("""(?:www\.)?xiaoheihe\.cn/(?:app/)?bbs/(?:post_share|post-share)[^\s"'<>]*\blink_id=([0-9a-zA-Z]+)""", RegexOption.IGNORE_CASE)
-        ),
-        Rule(
-            VideoPlatform.XIAOHEIHE, "link",
-            Regex("""(?:www\.)?xiaoheihe\.cn/(?:app/)?bbs/link/([0-9a-zA-Z]+)""", RegexOption.IGNORE_CASE)
         )
     )
 

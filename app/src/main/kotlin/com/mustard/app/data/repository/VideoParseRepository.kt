@@ -31,6 +31,7 @@ import com.mustard.app.data.network.video.VideoParseException
 import com.mustard.app.data.network.video.VideoParseResult
 import com.mustard.app.data.network.video.VideoParsers
 import com.mustard.app.data.network.video.VideoPlatform
+import com.mustard.app.data.network.video.PluginMediaLinks
 import com.mustard.app.plugin.PluginHostContract
 import com.mustard.app.plugin.PluginManifest
 import com.mustard.app.plugin.PluginVideoParser
@@ -56,7 +57,7 @@ class VideoParseRepository internal constructor(
 
     /** 从任意文本里识别并解析视频；识别不到视频链接返回 null（调用方据此回退到网盘解析） */
     suspend fun parse(text: String): VideoParseResult? {
-        val link = VideoLinkParser.parse(text) ?: return null
+        val link = (VideoLinkParser.parse(text) ?: PluginMediaLinks.detect(text)) ?: return null
         return parse(link)
     }
 

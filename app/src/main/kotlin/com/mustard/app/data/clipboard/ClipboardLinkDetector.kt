@@ -24,6 +24,8 @@ import com.mustard.app.data.network.GitHubLinkParser
 import com.mustard.app.data.network.ShareLinkParser
 import com.mustard.app.data.network.SharePlatform
 import com.mustard.app.data.network.video.VideoLinkParser
+import com.mustard.app.data.network.video.PluginMediaLinks
+import com.mustard.app.data.network.video.VideoPlatform
 import com.mustard.app.data.prefs.LinkOpenTarget
 import com.mustard.app.data.prefs.SettingsRepository
 import com.mustard.app.plugin.PluginStore
@@ -65,11 +67,11 @@ object ClipboardLinkDetector {
         val app = context.applicationContext
 
         val share = ShareLinkParser.parse(text)
-        val video = if (share == null) VideoLinkParser.parse(text) else null
+        val video = if (share == null) (VideoLinkParser.parse(text) ?: PluginMediaLinks.detect(text)) else null
         val platform: String = when {
             share != null -> share.platform.displayName
             C139KoulingParser.parse(text) != null -> SharePlatform.C139.displayName
-            video != null -> video.platform.displayName
+            video != null -> if (video.platform == VideoPlatform.PLUGIN && video.pluginName.isNotBlank()) video.pluginName else video.platform.displayName
             GitHubLinkParser.parse(text) != null -> SharePlatform.GITHUB.displayName
             else -> return null
         }

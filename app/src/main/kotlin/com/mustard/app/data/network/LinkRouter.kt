@@ -20,6 +20,8 @@ package com.mustard.app.data.network
 
 import com.mustard.app.data.network.video.DetectedVideoLink
 import com.mustard.app.data.network.video.VideoLinkParser
+import com.mustard.app.data.network.video.PluginMediaLinks
+import com.mustard.app.data.network.video.VideoPlatform
 import com.mustard.app.data.network.video.VideoPlatform
 
 /**
@@ -66,14 +68,14 @@ object LinkRouter {
      * ★ 只在链接上判定（各识别器内部自己抽 URL），不做文案推断。
      */
     fun classify(text: String): Route {
-        VideoLinkParser.parse(text)?.let { return Route(LinkKind.MEDIA, media = it) }
+        (VideoLinkParser.parse(text) ?: PluginMediaLinks.detect(text))?.let { return Route(LinkKind.MEDIA, media = it) }
         GitHubLinkParser.parse(text)?.let { return Route(LinkKind.GITHUB, github = it) }
         ShareLinkParser.parse(text)?.let { return Route(LinkKind.DRIVE, share = it) }
         return Route(LinkKind.UNKNOWN)
     }
 
     /** 便捷判定：是不是媒体平台链接（收藏时用来决定标哪个平台） */
-    fun mediaLink(text: String): DetectedVideoLink? = VideoLinkParser.parse(text)
+    fun mediaLink(text: String): DetectedVideoLink? = VideoLinkParser.parse(text) ?: PluginMediaLinks.detect(text)
 
     /**
      * 库里存的 `platform` → 类型。
@@ -100,7 +102,7 @@ object LinkRouter {
         // 老数据（平台列为空）：按链接重新认一次，认出来就用平台名
         val route = classify(link)
         return when (route.kind) {
-            LinkKind.MEDIA -> route.media?.platform?.displayName.orEmpty()
+            LinkKind.MEDIA -> route.media?.let { if (it.platform == VideoPlatform.PLUGIN && it.pluginName.isNotBlank()) it.pluginName else it.platform.displayName }.orEmpty()
             LinkKind.GITHUB -> "GitHub"
             LinkKind.DRIVE -> route.share?.platform?.displayName.orEmpty()
             LinkKind.UNKNOWN -> ""

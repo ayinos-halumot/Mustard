@@ -556,7 +556,6 @@ class AuthBackupManager(
                     "wechat-mp" -> VideoPlatform.WECHAT_MP.displayName
                     "weibo" -> VideoPlatform.WEIBO.displayName
                     "xiaohongshu" -> VideoPlatform.XHS.displayName
-                    "xiaoheihe" -> VideoPlatform.XIAOHEIHE.displayName
                     "quark" -> "夸克网盘"
                     "xunlei" -> "迅雷"
                     else -> pluginId

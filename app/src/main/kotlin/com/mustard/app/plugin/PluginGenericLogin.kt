@@ -889,7 +889,6 @@ object PluginGenericLogin {
         "acfun" -> VideoPlatform.ACFUN.name
         "pixiv" -> VideoPlatform.PIXIV.name
         "instagram" -> VideoPlatform.INSTAGRAM.name
-        "xiaoheihe" -> VideoPlatform.XIAOHEIHE.name
         else -> null
     }
 

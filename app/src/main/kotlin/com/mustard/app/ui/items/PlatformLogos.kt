@@ -75,7 +75,7 @@ fun VideoPlatform.logoRes(): Int = when (this) {
     VideoPlatform.WECHAT_MP -> R.drawable.logo_wechat_mp
     VideoPlatform.INSTAGRAM -> R.drawable.logo_instagram
     VideoPlatform.TWITTER -> R.drawable.logo_x
-    VideoPlatform.XIAOHEIHE -> R.drawable.logo_xiaoheihe
+    VideoPlatform.PLUGIN -> R.drawable.ic_launcher_new_foreground
 }
 
 /**

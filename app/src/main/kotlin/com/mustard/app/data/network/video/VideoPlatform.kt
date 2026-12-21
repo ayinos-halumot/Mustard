@@ -145,8 +145,8 @@ enum class VideoPlatform(
      */
     TWITTER(R.string.vm_video_platform_x),
 
-    /** 小黑盒：BBS 帖子（图文/视频），插件通过 link/tree 接口取数据。 */
-    XIAOHEIHE(R.string.vm_video_platform_xiaoheihe);
+    /** 插件自带的平台（通用）：不写死具体平台，显示名/下载平台取解析结果里的插件信息。 */
+    PLUGIN(R.string.vm_video_platform_plugin);
 
     /** 展示名 */
     val displayName: String

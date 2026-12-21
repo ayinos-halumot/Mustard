@@ -238,5 +238,5 @@
     <string name="vm_video_benefit_instagram">不登录也能下载图片与普通视频；登录仅用于查看「需要登录/年龄限制」的内容。建议用小号并放慢解析频率，以免账号被风控。</string>
     <string name="vm_video_benefit_bilibili">登录后可解析更高清晰度；未登录只能拿到很低清的单文件</string>
     <string name="vm_video_benefit_pixiv">未登录只能拿到一部分公开作品；粘贴浏览器里的 Cookie 后可解析全部作品（含 R18 与受限作品）</string>
-    <string name="vm_video_platform_xiaoheihe">小黑盒</string>
+    <string name="vm_video_platform_plugin">插件</string>
 </resources>

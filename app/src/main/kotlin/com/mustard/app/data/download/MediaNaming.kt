@@ -44,7 +44,7 @@ import java.util.Locale
 object MediaNaming {
 
     /** 平台简称（用户指定：xhs / dy / ks / wb / acfun / bili / pixiv） */
-    fun platformTag(platform: VideoPlatform): String = when (platform) {
+    fun platformTag(platform: VideoPlatform, pluginId: String = ""): String = when (platform) {
         VideoPlatform.XHS -> "xhs"
         VideoPlatform.DOUYIN -> "dy"
         VideoPlatform.KUAISHOU -> "ks"
@@ -55,7 +55,7 @@ object MediaNaming {
         VideoPlatform.WECHAT_MP -> "wx"
         VideoPlatform.INSTAGRAM -> "ig"
         VideoPlatform.TWITTER -> "x"
-        VideoPlatform.XIAOHEIHE -> "xhh"
+        VideoPlatform.PLUGIN -> pluginId.ifBlank { "plugin" }
     }
 
     /** 类型段（英文）：动图单独算 motion，其余按媒体类型 */
@@ -81,7 +81,7 @@ object MediaNaming {
             if (id.isNotBlank()) append("(@").append(DownloadPathPolicy.sanitizeName(id)).append(")")
         }
         val timePart = formatPublishTime(result.timestampSeconds)
-        val parts = mutableListOf(platformTag(result.platform))
+        val parts = mutableListOf(platformTag(result.platform, result.pluginId))
         if (authorPart.isNotBlank()) parts += authorPart
         if (timePart.isNotBlank()) parts += timePart
         // 兜底：作者与时间都缺时用作品 ID（URL 最后一段）区分，避免所有作品落进同一个「wb」目录
@@ -106,7 +106,7 @@ object MediaNaming {
             if (id.isNotBlank()) append("(@").append(DownloadPathPolicy.sanitizeName(id)).append(")")
         }
         val title = truncate(DownloadPathPolicy.sanitizeName(result.title.trim()), 15)
-        val platform = platformTag(result.platform)
+        val platform = platformTag(result.platform, result.pluginId)
         // 内容发布时间（本地时区，精确到分）；解析器没给（=0）就整段省略
         val timePart = formatPublishTime(result.timestampSeconds)
 

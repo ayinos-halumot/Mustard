@@ -104,6 +104,8 @@ import com.mustard.app.data.network.GitHubLinkParser
 import com.mustard.app.data.network.ShareLinkParser
 import com.mustard.app.data.network.SharePlatform
 import com.mustard.app.data.network.video.VideoLinkParser
+import com.mustard.app.data.network.video.PluginMediaLinks
+import com.mustard.app.data.network.video.VideoPlatform
 import com.mustard.app.ui.SnackbarController
 import com.mikepenz.markdown.m3.Markdown
 import com.mustard.app.ui.components.FileNameText
@@ -463,9 +465,9 @@ fun ResolveScreen(
                 val shareParsed = ShareLinkParser.parse(suggestion)
                 val c139Parsed = C139KoulingParser.parse(suggestion)
                 val githubParsed = GitHubLinkParser.parse(suggestion)
-                val videoParsed = VideoLinkParser.parse(suggestion)
+                val videoParsed = VideoLinkParser.parse(suggestion) ?: PluginMediaLinks.detect(suggestion)
                 val platformName = when {
-                    videoParsed != null -> videoParsed.platform.displayName
+                    videoParsed != null -> if (videoParsed.platform == VideoPlatform.PLUGIN && videoParsed.pluginName.isNotBlank()) videoParsed.pluginName else videoParsed.platform.displayName
                     githubParsed != null -> "GitHub"
                     shareParsed != null -> shareParsed.platform.displayName
                     c139Parsed != null -> SharePlatform.C139.displayName

@@ -95,6 +95,7 @@ import coil3.request.ImageRequest
 import com.mustard.app.data.network.video.VideoMedia
 import com.mustard.app.data.network.video.VideoMediaKind
 import com.mustard.app.data.network.video.VideoParseResult
+import com.mustard.app.data.network.video.platformLabel
 import com.mustard.app.data.prefs.SettingsRepository
 import com.mustard.app.ui.SnackbarController
 import com.mustard.app.ui.items.MultiSelectAction
@@ -278,7 +279,7 @@ private fun VideoResultTopBar(
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = result.platform.displayName,
+                text = result.platformLabel(),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

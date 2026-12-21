@@ -63,6 +63,8 @@ import com.mustard.app.data.network.model.DownloadLink
 import com.mustard.app.data.network.model.ShareFile
 import com.mustard.app.data.network.model.ShareSession
 import com.mustard.app.data.network.video.VideoLinkParser
+import com.mustard.app.data.network.video.PluginMediaLinks
+import com.mustard.app.data.network.video.platformLabel
 import com.mustard.app.data.network.video.VideoMedia
 import com.mustard.app.data.network.video.VideoMediaKind
 import com.mustard.app.data.network.video.VideoParseException
@@ -1285,7 +1287,9 @@ class ResolveViewModel(
      * @param pwd 网盘分享的提取码：仅在回退到网盘流程时透传，视频流程不使用。
      */
     fun startVideoResolve(text: String, pwd: String? = null) {
-        val link = VideoLinkParser.parse(text)
+        // 先按视频平台内置规则识别；识别不到再按**已安装媒体插件的 match 正则**兜底 ——
+        // 新增平台只需装插件，不用改枚举/重新编译宿主。
+        val link = VideoLinkParser.parse(text) ?: PluginMediaLinks.detect(text)
         val repo = videoParseRepository
         // 识别不到视频链接 / 未注入视频仓库：退回原有网盘解析（startResolve 内部会先试 GitHub再试网盘）
         if (link == null || repo == null) {
@@ -1311,7 +1315,7 @@ class ResolveViewModel(
                 uiState = ResolveUiState.Video(result)
                 recordHistory(
                     link = link.url,
-                    platform = result.platform.name,
+                    platform = if (result.platform == VideoPlatform.PLUGIN) result.pluginId else result.platform.name,
                     title = result.title,
                     success = true
                 )
@@ -1353,7 +1357,9 @@ class ResolveViewModel(
      * 枚举名是全大写，且 `XHS` / `WECHAT_MP` 与插件 id `xiaohongshu` / `wechat-mp` 不同，
      * 所以不能直接用 `result.platform.name`。
      */
-    private fun videoDownloadPlatform(platform: VideoPlatform): String = when (platform) {
+    private fun videoDownloadPlatform(result: VideoParseResult): String {
+        if (result.platform == VideoPlatform.PLUGIN) return result.pluginId
+        return when (result.platform) {
         VideoPlatform.DOUYIN -> "douyin"
         VideoPlatform.XHS -> "xiaohongshu"
         VideoPlatform.KUAISHOU -> "kuaishou"
@@ -1364,7 +1370,8 @@ class ResolveViewModel(
         VideoPlatform.WECHAT_MP -> "wechat-mp"
         VideoPlatform.INSTAGRAM -> "instagram"
         VideoPlatform.TWITTER -> "twitter"
-        VideoPlatform.XIAOHEIHE -> "xiaoheihe"
+        VideoPlatform.PLUGIN -> ""
+        }
     }
 
     /**
@@ -1373,7 +1380,7 @@ class ResolveViewModel(
      */
     fun downloadVideoMedia(media: VideoMedia) {
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
-        val platform = videoDownloadPlatform(result.platform)
+        val platform = videoDownloadPlatform(result)
         viewModelScope.launch {
             val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
             val name = media.fileName.ifBlank { videoMediaFileName(result.title, index, media.kind) }
@@ -1420,7 +1427,7 @@ class ResolveViewModel(
     fun downloadVideoMedias(medias: List<VideoMedia>) {
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
         if (medias.isEmpty()) return
-        val platform = videoDownloadPlatform(result.platform)
+        val platform = videoDownloadPlatform(result)
         val useFolder = medias.size > 1 && batchFolderProvider()
         val folder = if (useFolder) {
             if (detailedNamingProvider()) {
@@ -1510,7 +1517,7 @@ class ResolveViewModel(
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
         if (media.kind != VideoMediaKind.VIDEO) return
         if (media.url.isBlank() && media.audioUrl.isBlank()) return
-        val platform = videoDownloadPlatform(result.platform)
+        val platform = videoDownloadPlatform(result)
         val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
         val name = videoAudioFileName(result.title, media.fileName, index)
         viewModelScope.launch {

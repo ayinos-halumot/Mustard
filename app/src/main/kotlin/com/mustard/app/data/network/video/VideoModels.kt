@@ -78,6 +78,9 @@ data class VideoMedia(
  */
 data class VideoParseResult(
     val platform: VideoPlatform,
+    /** platform == PLUGIN 时：解析它的插件显示名 / 插件 id（内置平台为空） */
+    val platformName: String = "",
+    val pluginId: String = "",
     val title: String,
     val author: String = "",
     /**
@@ -102,6 +105,9 @@ data class VideoParseResult(
      */
     val notice: String = ""
 ) {
+    /** 当前语言的平台展示名：通用插件平台用插件名，其余用枚举自带名字 */
+    fun displayPlatformName(): String =
+        if (platform == VideoPlatform.PLUGIN && platformName.isNotBlank()) platformName else platform.displayName
     val videoCount: Int get() = medias.count { it.kind == VideoMediaKind.VIDEO }
     val imageCount: Int get() = medias.count { it.kind == VideoMediaKind.IMAGE }
 }
@@ -159,3 +165,7 @@ fun VideoParseException.userMessage(): String {
             message?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.em_parse_failed)
     }
 }
+
+
+/** 兼容调用点写法：`result.platformLabel()` 取平台展示名（通用插件平台 → 插件名） */
+fun VideoParseResult.platformLabel(): String = displayPlatformName()
