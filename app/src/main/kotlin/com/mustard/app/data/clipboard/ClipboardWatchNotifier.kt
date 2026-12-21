@@ -51,8 +51,15 @@ object ClipboardWatchNotifier {
     /** 前台服务常驻通知 ID（避开下载 1001 / 2000+taskId、解析 3001 / 3002） */
     const val ID_WATCH = 4001
 
-    /** 「发现分享链接」通知 ID（同一时间只保留最新一条，新链接直接替换） */
+    /** 「发现分享链接」通知 ID 起点（同一时间只保留最新一条；每次派发用新 ID + 撤旧，避免 setOnlyAlertOnce 吞掉后续提醒） */
     const val ID_DISCOVERY = 4002
+
+    /** 下一次「发现分享链接」的通知 ID（每次递增） */
+    private val nextDiscoveryId = java.util.concurrent.atomic.AtomicInteger(ID_DISCOVERY + 1)
+
+    /** 当前仍在通知栏里的上一条「发现分享链接」通知 ID */
+    @Volatile
+    private var activeDiscoveryId: Int = 0
 
     private const val REQUEST_OPEN_APP = 4001
     private const val REQUEST_DISCOVERY = 4002
@@ -129,8 +136,11 @@ object ClipboardWatchNotifier {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(discoveryIntent(context, link))
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(false)
             .setAutoCancel(true)
+        // 每次都用新的通知 ID：同一个 ID + setOnlyAlertOnce(true) 时，系统只会在第一次提醒时响铃/弹横幅，
+        // 后续更新全部静默 —— 这就是「第一次能弹、之后没反应」的原因。先撤掉上一条再发新 ID。
+        runCatching { cancelActiveDiscovery(nm) }
         val promoted = runCatching { LiveUpdateNotifier.canPromote(context) }.getOrDefault(false)
         if (promoted) {
             // 实时活动：常驻胶囊，保持到用户点击（点击后 MainActivity 调 cancelDiscovery 撤掉）
@@ -146,11 +156,26 @@ object ClipboardWatchNotifier {
                 )
             }
         }
-        return runCatching { nm.notify(ID_DISCOVERY, notification) }.isSuccess
+        val newId = nextDiscoveryId.getAndIncrement()
+        // 极高频率下防止 ID 无限增长（回绕到 > ID_DISCOVERY 的范围）
+        val id = if (newId <= ID_DISCOVERY || newId > 9000) nextDiscoveryId.updateAndGet { ID_DISCOVERY + 2 } else newId
+        return runCatching { nm.notify(id, notification) }.also {
+            if (it.isSuccess) activeDiscoveryId = id else activeDiscoveryId = 0
+        }.isSuccess
     }
 
     fun cancelDiscovery(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        cancelActiveDiscovery(nm)
+    }
+
+    /** 撤掉当前活跃的发现通知（按记录的实际 ID） */
+    private fun cancelActiveDiscovery(nm: NotificationManager) {
+        val id = activeDiscoveryId
+        if (id > 0) {
+            runCatching { nm.cancel(id) }
+            activeDiscoveryId = 0
+        }
         runCatching { nm.cancel(ID_DISCOVERY) }
     }
 
@@ -158,7 +183,7 @@ object ClipboardWatchNotifier {
     fun cancelAll(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         runCatching { nm.cancel(ID_WATCH) }
-        runCatching { nm.cancel(ID_DISCOVERY) }
+        cancelActiveDiscovery(nm)
     }
 
     private fun baseBuilder(context: Context, channelId: String): Notification.Builder {

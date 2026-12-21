@@ -156,9 +156,18 @@ class ClipboardWatchService : Service() {
             shutdown()
             return
         }
-        val text = readClipText() ?: return
+        DiagnosticLog.event(DiagnosticLog.OPERATION, "clipboard_watch_changed", "detail=callback")
+        val text = readClipText()
+        if (text == null) {
+            DiagnosticLog.event(DiagnosticLog.OPERATION, "clipboard_watch_read_null", "detail=null_or_empty")
+            return
+        }
         if (isSelfCopied(text)) return
-        val hit = runCatching { ClipboardLinkDetector.detect(this, text) }.getOrNull() ?: return
+        val hit = runCatching { ClipboardLinkDetector.detect(this, text) }.getOrNull()
+        if (hit == null) {
+            DiagnosticLog.event(DiagnosticLog.OPERATION, "clipboard_watch_no_match", "detail=not_recognized_or_filtered len=${text.length}")
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         val last = recentHits[hit.text]
         if (last != null && now - last < DEDUPE_WINDOW_MS) return
