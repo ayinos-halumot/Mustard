@@ -67,16 +67,6 @@ object MediaNaming {
         VideoPlatform.PLUGIN -> pluginId.ifBlank { "plugin" }
     }
 
-    /**
-     * 按平台分文件夹保存时的目录名：用平台展示名（微博 / 小黑盒 / 小红书 …），清掉路径非法字符。
-     * 通用插件平台取插件显示名（VideoParseResult.platformName），其余取枚举 displayName。
-     */
-    fun platformFolder(result: VideoParseResult): String {
-        val custom = DownloadPathPolicy.sanitizeName(result.saveFolder.trim()).trim()
-        val name = custom.ifBlank { result.displayPlatformName() }
-        return DownloadPathPolicy.sanitizeName(name).trim().take(40)
-    }
-
     /** 类型段（英文）：动图单独算 motion，其余按媒体类型 */
     fun kindTag(media: VideoMedia): String = when {
         media.motionUrl.isNotBlank() -> "motion"

@@ -124,13 +124,11 @@ object PluginVideoParser {
             platform = link.platform,
             platformName = if (link.platform == com.mustard.app.data.network.video.VideoPlatform.PLUGIN) plugin.name else "",
             pluginId = plugin.id,
-            // 文件名缩写 / 保存文件夹名都由插件自带，宿主不写死任何具体平台：
-            //  - meta.fileTag：详细命名的平台缩写（如 heybox / xhs）；插件没给时 PLUGIN 平台回退 meta.platform，其余用内置默认
-            //  - meta.folder ：按平台分文件夹保存时的目录名（如 小黑盒）；插件没给时用平台展示名
+            // 文件名平台缩写由插件自带，宿主不写死任何具体平台：
+            // meta.fileTag（如 heybox / xhs）；插件没给时 PLUGIN 平台回退 meta.platform，其余用内置默认
             platformTag = meta.optString("fileTag").trim().ifBlank {
                 if (link.platform == com.mustard.app.data.network.video.VideoPlatform.PLUGIN) meta.optString("platform").trim() else ""
             },
-            saveFolder = meta.optString("folder").trim(),
             title = payload.optString("title").ifBlank { meta.optString("title") },
             author = meta.optString("author"),
             authorId = meta.optString("authorId"),

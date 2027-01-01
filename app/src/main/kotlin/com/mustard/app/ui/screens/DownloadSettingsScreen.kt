@@ -129,8 +129,6 @@ fun DownloadSettingsScreen(
     var detailedNaming by remember { mutableStateOf(settingsRepo.mediaNamingDetailed) }
     // 批量下载是否新建文件夹（默认开＝原有行为）
     var batchFolder by remember { mutableStateOf(settingsRepo.batchDownloadFolderEnabled) }
-    // 按平台分文件夹保存（默认开）：下载根目录/平台展示名/…
-    var platformFolder by remember { mutableStateOf(settingsRepo.platformDownloadFolderEnabled) }
     // 下载前提醒重复文件（默认开）：命中历史任务时先弹确认框
     var remindDuplicate by remember { mutableStateOf(settingsRepo.duplicateDownloadReminder) }
 
@@ -344,25 +342,6 @@ fun DownloadSettingsScreen(
                 },
                 checked = batchFolder,
                 trailing = { Switch(checked = batchFolder, onCheckedChange = null) }
-            )
-
-            Spacer(modifier = Modifier.height(ListGroupGap))
-
-            // 按平台分文件夹保存：默认开（下载根目录/平台名/…）
-            SettingsItem(
-                icon = Icons.Outlined.Layers,
-                shape = listGroupShape(ListGroupPos.MIDDLE),
-                title = stringResource(R.string.settings_platform_folder),
-                description = stringResource(
-                    if (platformFolder) R.string.settings_platform_folder_desc_on
-                    else R.string.settings_platform_folder_desc_off
-                ),
-                onClick = {
-                    platformFolder = !platformFolder
-                    settingsRepo.platformDownloadFolderEnabled = platformFolder
-                },
-                checked = platformFolder,
-                trailing = { Switch(checked = platformFolder, onCheckedChange = null) }
             )
 
             Spacer(modifier = Modifier.height(ListGroupGap))

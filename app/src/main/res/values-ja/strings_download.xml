@@ -215,7 +215,4 @@
     <string name="settings_remind_duplicate">ダウンロード前に重複ファイルを通知</string>
     <string name="settings_remind_duplicate_desc_on">ダウンロード済みのファイルは先に確認します（既定）</string>
     <string name="settings_remind_duplicate_desc_off">ダウンロード済みでもそのまま追加します</string>
-    <string name="settings_platform_folder">プラットフォーム別フォルダーに保存</string>
-    <string name="settings_platform_folder_desc_on">メディアを「ダウンロード/プラットフォーム名/」に保存（例：微博、小黑盒）</string>
-    <string name="settings_platform_folder_desc_off">プラットフォーム別に分けず、ダウンロード直下に保存</string>
 </resources>

@@ -186,11 +186,6 @@ class ResolveViewModel(
      */
     private val batchFolderProvider: () -> Boolean = { true },
     /**
-     * 按平台分文件夹保存（由上层从 SettingsRepository 注入，默认 true）。
-     * 媒体文件落到 下载根目录/平台展示名/…（如 微博、小黑盒），可叠加批次文件夹。
-     */
-    private val platformFolderProvider: () -> Boolean = { true },
-    /**
      * 视频解析仓库（抖音/小红书/快手/微博/AcFun/B站/Pixiv）。
      * null = 视频解析不可用（仅测试或未注入时）：解析入口会原样退回网盘/GitHub 流程。
      * 放在构造最后并带默认值，避免破坏既有构造点与测试。
@@ -1379,13 +1374,6 @@ class ResolveViewModel(
         }
     }
 
-    /** 平台文件夹前缀（如「微博/」「小黑盒/」）；开关关闭或名称为空时返回空串 */
-    private fun platformFolderPrefix(result: VideoParseResult): String {
-        if (!platformFolderProvider()) return ""
-        val dir = MediaNaming.platformFolder(result)
-        return if (dir.isBlank()) "" else "$dir/"
-    }
-
     /**
      * 下载单个视频媒体。
      * HLS 无需特殊处理：[DownloadManager] 按 URL 是否含 `.m3u8` 自动走 HLS 路径。
@@ -1395,7 +1383,7 @@ class ResolveViewModel(
         val platform = videoDownloadPlatform(result)
         viewModelScope.launch {
             val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
-            val name = platformFolderPrefix(result) + media.fileName.ifBlank { videoMediaFileName(result.title, index, media.kind) }
+            val name = media.fileName.ifBlank { videoMediaFileName(result.title, index, media.kind) }
             // 下载前重复提醒：同一文件下过就弹确认（媒体直链带时效签名，靠「文件名 + 大小」兜底认）
             if (!confirmDuplicateDownload(downloadManager, media.url, name, media.size)) return@launch
             try {
@@ -1452,15 +1440,13 @@ class ResolveViewModel(
             ""
         }
         // 文件名先算出来：批量过闸与真正入队必须用同一个名字（兜底判据「文件名 + 大小」靠它认重复）
-        val platformPrefix = platformFolderPrefix(result)
         val names = medias.mapIndexed { i, media ->
             // 序号只用于文件名兜底：优先用解析器给好的 fileName
             val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: (i + 1)
             val name = media.fileName.ifBlank {
                 videoMediaFileName(result.title, index, media.kind)
             }
-            // 目录层级：平台文件夹（可选）/ 批次文件夹（可选）/ 文件名
-            platformPrefix + if (folder.isBlank()) name else "$folder/$name"
+            if (folder.isBlank()) name else "$folder/$name"
         }
         viewModelScope.launch {
             // 批量下载前先统计整批命中数，命中就弹一次确认（取消 / 跳过已下载 / 全部下载）
@@ -1533,7 +1519,7 @@ class ResolveViewModel(
         if (media.url.isBlank() && media.audioUrl.isBlank()) return
         val platform = videoDownloadPlatform(result)
         val index = result.medias.indexOf(media).takeIf { it >= 0 }?.plus(1) ?: 1
-        val name = platformFolderPrefix(result) + videoAudioFileName(result.title, media.fileName, index)
+        val name = videoAudioFileName(result.title, media.fileName, index)
         viewModelScope.launch {
             try {
                 if (media.audioUrl.isNotBlank()) {
@@ -2920,8 +2906,6 @@ class ResolveViewModel(
         private val detailedNamingProvider: () -> Boolean = { false },
         /** 批量下载是否新建文件夹（默认 true = 原有行为） */
         private val batchFolderProvider: () -> Boolean = { true },
-        /** 按平台分文件夹保存（默认 true）：下载根 / 平台展示名 / … */
-        private val platformFolderProvider: () -> Boolean = { true },
         /** 视频解析仓库；null 时视频解析不可用（入口自动回退网盘/GitHub 流程） */
         private val videoParseRepository: VideoParseRepository? = null,
         /** 网盘插件解析仓库；null 时全部走内置 Kotlin 仓库（未装插件时的既有行为） */
@@ -2952,7 +2936,6 @@ class ResolveViewModel(
                 multiSourceDownloadProvider,
                 detailedNamingProvider,
                 batchFolderProvider,
-                platformFolderProvider,
                 videoParseRepository,
                 pluginDriveRepository,
                 parseHistoryDao

@@ -215,7 +215,4 @@
     <string name="settings_remind_duplicate">Warn about duplicate files before downloading</string>
     <string name="settings_remind_duplicate_desc_on">Ask for confirmation when the file was downloaded before (default)</string>
     <string name="settings_remind_duplicate_desc_off">Queue the file anyway, without asking</string>
-    <string name="settings_platform_folder">Save in platform folders</string>
-    <string name="settings_platform_folder_desc_on">Media files go to Download/&lt;platform&gt;/ (e.g. Weibo, Heybox)</string>
-    <string name="settings_platform_folder_desc_off">Media files go directly to the download root without platform folders</string>
 </resources>

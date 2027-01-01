@@ -215,7 +215,4 @@
     <string name="settings_remind_duplicate">下载前提醒重复文件</string>
     <string name="settings_remind_duplicate_desc_on">命中已下载过的文件时先弹确认（默认）</string>
     <string name="settings_remind_duplicate_desc_off">已下载过也直接入队，不再提醒</string>
-    <string name="settings_platform_folder">按平台分文件夹保存</string>
-    <string name="settings_platform_folder_desc_on">媒体文件保存到「下载目录/平台名/」下（如 微博、小黑盒）</string>
-    <string name="settings_platform_folder_desc_off">媒体文件不按平台分文件夹，直接放在下载根目录</string>
 </resources>

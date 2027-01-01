@@ -323,18 +323,6 @@ class SettingsRepository(context: Context) {
         }
 
     /**
-     * 按平台分文件夹保存（下载设置，**默认开**）。
-     * - true：媒体（视频/图片/音频）文件保存到 下载根目录/平台展示名/…（如 微博、小黑盒）；
-     *   与「批量下载新建文件夹」「详细命名」可叠加：平台文件夹在外层。
-     * - false：不按平台分目录（原有行为）。
-     */
-    var platformDownloadFolderEnabled: Boolean
-        get() = prefs.getBoolean("platform_download_folder_enabled", true)
-        set(value) {
-            prefs.edit().putBoolean("platform_download_folder_enabled", value).apply()
-        }
-
-    /**
      * 下载前提醒重复文件（下载设置，**默认开**）。
      *
      * 开：命中历史任务（URL 相同，或文件名 + 大小同时相同）时先弹确认框，由用户选「取消 / 仍要下载」；
