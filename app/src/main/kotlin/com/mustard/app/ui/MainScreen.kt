@@ -830,6 +830,8 @@ fun MainScreen(
             detailedNamingProvider = { settings.mediaNamingDetailed },
             // 批量下载是否新建文件夹（默认开=原有行为；关=平铺到默认目录）
             batchFolderProvider = { settings.batchDownloadFolderEnabled },
+            // 按平台分文件夹保存（默认开）：下载根目录/平台展示名/…
+            platformFolderProvider = { settings.platformDownloadFolderEnabled },
             // 视频解析仓库（抖音/小红书/快手/微博/AcFun/B站/Pixiv）
             videoParseRepository = videoParseRepository,
             // 网盘插件仓库（type=drive）：命中插件时由插件接管分享解析

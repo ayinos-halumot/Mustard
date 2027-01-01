@@ -215,4 +215,7 @@
     <string name="settings_remind_duplicate">Signaler les fichiers en double avant téléchargement</string>
     <string name="settings_remind_duplicate_desc_on">Demander confirmation si le fichier a déjà été téléchargé (par défaut)</string>
     <string name="settings_remind_duplicate_desc_off">Ajouter le fichier directement, sans demander</string>
+    <string name="settings_platform_folder">Enregistrer par dossier de plateforme</string>
+    <string name="settings_platform_folder_desc_on">Les médias vont dans Téléchargements/<plateforme>/ (ex. Weibo, Heybox)</string>
+    <string name="settings_platform_folder_desc_off">Les médias vont directement à la racine du dossier de téléchargement</string>
 </resources>

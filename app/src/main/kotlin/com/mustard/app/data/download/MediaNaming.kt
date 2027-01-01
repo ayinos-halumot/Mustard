@@ -44,7 +44,7 @@ import java.util.Locale
 object MediaNaming {
 
     /** 平台简称（用户指定：xhs / dy / ks / wb / acfun / bili / pixiv） */
-    fun platformTag(platform: VideoPlatform, pluginId: String = ""): String = when (platform) {
+    fun platformTag(platform: VideoPlatform, pluginId: String = "", preferredTag: String = ""): String = when (platform) {
         VideoPlatform.XHS -> "xhs"
         VideoPlatform.DOUYIN -> "dy"
         VideoPlatform.KUAISHOU -> "ks"
@@ -55,8 +55,15 @@ object MediaNaming {
         VideoPlatform.WECHAT_MP -> "wx"
         VideoPlatform.INSTAGRAM -> "ig"
         VideoPlatform.TWITTER -> "x"
-        VideoPlatform.PLUGIN -> pluginId.ifBlank { "plugin" }
+        VideoPlatform.PLUGIN -> preferredTag.ifBlank { pluginId }.ifBlank { "plugin" }
     }
+
+    /**
+     * 按平台分文件夹保存时的目录名：用平台展示名（微博 / 小黑盒 / 小红书 …），清掉路径非法字符。
+     * 通用插件平台取插件显示名（VideoParseResult.platformName），其余取枚举 displayName。
+     */
+    fun platformFolder(result: VideoParseResult): String =
+        DownloadPathPolicy.sanitizeName(result.displayPlatformName()).trim().take(40)
 
     /** 类型段（英文）：动图单独算 motion，其余按媒体类型 */
     fun kindTag(media: VideoMedia): String = when {
@@ -81,7 +88,7 @@ object MediaNaming {
             if (id.isNotBlank()) append("(@").append(DownloadPathPolicy.sanitizeName(id)).append(")")
         }
         val timePart = formatPublishTime(result.timestampSeconds)
-        val parts = mutableListOf(platformTag(result.platform, result.pluginId))
+        val parts = mutableListOf(platformTag(result.platform, result.pluginId, result.platformTag))
         if (authorPart.isNotBlank()) parts += authorPart
         if (timePart.isNotBlank()) parts += timePart
         // 兜底：作者与时间都缺时用作品 ID（URL 最后一段）区分，避免所有作品落进同一个「wb」目录
@@ -106,7 +113,7 @@ object MediaNaming {
             if (id.isNotBlank()) append("(@").append(DownloadPathPolicy.sanitizeName(id)).append(")")
         }
         val title = truncate(DownloadPathPolicy.sanitizeName(result.title.trim()), 15)
-        val platform = platformTag(result.platform, result.pluginId)
+        val platform = platformTag(result.platform, result.pluginId, result.platformTag)
         // 内容发布时间（本地时区，精确到分）；解析器没给（=0）就整段省略
         val timePart = formatPublishTime(result.timestampSeconds)
 

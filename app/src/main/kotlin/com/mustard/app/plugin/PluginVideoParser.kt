@@ -124,6 +124,7 @@ object PluginVideoParser {
             platform = link.platform,
             platformName = if (link.platform == com.mustard.app.data.network.video.VideoPlatform.PLUGIN) plugin.name else "",
             pluginId = plugin.id,
+            platformTag = if (link.platform == com.mustard.app.data.network.video.VideoPlatform.PLUGIN) meta.optString("platform").trim() else "",
             title = payload.optString("title").ifBlank { meta.optString("title") },
             author = meta.optString("author"),
             authorId = meta.optString("authorId"),

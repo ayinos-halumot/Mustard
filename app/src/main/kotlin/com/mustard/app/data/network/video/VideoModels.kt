@@ -81,6 +81,8 @@ data class VideoParseResult(
     /** platform == PLUGIN 时：解析它的插件显示名 / 插件 id（内置平台为空） */
     val platformName: String = "",
     val pluginId: String = "",
+    /** 插件 meta.platform 给的文件名平台缩写（如 heybox / xhs）；仅 PLUGIN 平台使用 */
+    val platformTag: String = "",
     val title: String,
     val author: String = "",
     /**
