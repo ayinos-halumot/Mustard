@@ -43,8 +43,17 @@ import java.util.Locale
  */
 object MediaNaming {
 
-    /** 平台简称（用户指定：xhs / dy / ks / wb / acfun / bili / pixiv） */
-    fun platformTag(platform: VideoPlatform, pluginId: String = "", preferredTag: String = ""): String = when (platform) {
+    /**
+     * 文件名里的平台简称：插件可在 meta.fileTag 里自带（如 heybox / xhs），没给才用内置默认
+     * （xhs / dy / ks / wb / acfun / bili / pixiv / wx / ig / x）。PLUGIN 平台未声明时回退插件 id。
+     */
+    fun platformTag(platform: VideoPlatform, pluginId: String = "", preferredTag: String = ""): String {
+        val custom = DownloadPathPolicy.sanitizeName(preferredTag.trim()).trim()
+        if (custom.isNotBlank()) return custom
+        return defaultPlatformTag(platform, pluginId)
+    }
+
+    private fun defaultPlatformTag(platform: VideoPlatform, pluginId: String): String = when (platform) {
         VideoPlatform.XHS -> "xhs"
         VideoPlatform.DOUYIN -> "dy"
         VideoPlatform.KUAISHOU -> "ks"
@@ -55,15 +64,18 @@ object MediaNaming {
         VideoPlatform.WECHAT_MP -> "wx"
         VideoPlatform.INSTAGRAM -> "ig"
         VideoPlatform.TWITTER -> "x"
-        VideoPlatform.PLUGIN -> preferredTag.ifBlank { pluginId }.ifBlank { "plugin" }
+        VideoPlatform.PLUGIN -> pluginId.ifBlank { "plugin" }
     }
 
     /**
      * 按平台分文件夹保存时的目录名：用平台展示名（微博 / 小黑盒 / 小红书 …），清掉路径非法字符。
      * 通用插件平台取插件显示名（VideoParseResult.platformName），其余取枚举 displayName。
      */
-    fun platformFolder(result: VideoParseResult): String =
-        DownloadPathPolicy.sanitizeName(result.displayPlatformName()).trim().take(40)
+    fun platformFolder(result: VideoParseResult): String {
+        val custom = DownloadPathPolicy.sanitizeName(result.saveFolder.trim()).trim()
+        val name = custom.ifBlank { result.displayPlatformName() }
+        return DownloadPathPolicy.sanitizeName(name).trim().take(40)
+    }
 
     /** 类型段（英文）：动图单独算 motion，其余按媒体类型 */
     fun kindTag(media: VideoMedia): String = when {
